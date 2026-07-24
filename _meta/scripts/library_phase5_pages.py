@@ -13,6 +13,7 @@ import re
 import sys
 from collections import Counter
 from dataclasses import dataclass
+import mdformat
 from datetime import datetime, timezone
 from pathlib import Path
 from domain_library.paths import default_wiki
@@ -57,6 +58,9 @@ PAGE_SECTIONS = [
 ]
 MIN_CONCEPT_LINES = 80
 MIN_BLOCK_EMBEDS = 2
+OBSIDIAN_EMBED_OPEN_RE = re.compile(r"!\[\[")
+OBSIDIAN_LINK_RE = re.compile(r"!?\[\[[^\]\n]+\]\]")
+OBSIDIAN_BLOCK_ANCHOR_RE = re.compile(r"\^[a-z0-9-]+")
 MIN_AUTHOR_QUOTES = 2
 
 
@@ -411,6 +415,26 @@ def render_page(source_slug: str, concept: dict[str, Any], relevant_presentation
     return "\n".join(parts).rstrip() + "\n"
 
 
+def format_page(page: str) -> str:
+    """Format a page while preserving Obsidian syntax mdformat does not parse."""
+    before = (len(OBSIDIAN_EMBED_OPEN_RE.findall(page)), len(OBSIDIAN_BLOCK_ANCHOR_RE.findall(page)))
+    replacements: list[tuple[str, str]] = []
+
+    def protect(match: re.Match[str]) -> str:
+        token = f"DLOBSIDIANTOKEN{len(replacements):08d}X"
+        replacements.append((token, match.group(0)))
+        return token
+
+    protected = OBSIDIAN_LINK_RE.sub(protect, page)
+    protected = OBSIDIAN_BLOCK_ANCHOR_RE.sub(protect, protected)
+    formatted = mdformat.text(protected, extensions={"frontmatter"})
+    for token, original in replacements:
+        formatted = formatted.replace(token, original)
+    after = (len(OBSIDIAN_EMBED_OPEN_RE.findall(formatted)), len(OBSIDIAN_BLOCK_ANCHOR_RE.findall(formatted)))
+    if after != before:
+        raise RuntimeError(f"mdformat changed Obsidian constructs: embeds {before[0]}->{after[0]}, block anchors {before[1]}->{after[1]}")
+    return formatted
+
 def parse_frontmatter(text: str) -> dict[str, Any]:
     if not text.startswith("---\n"):
         raise RuntimeError("missing YAML frontmatter")
@@ -569,7 +593,7 @@ def build_pages(wiki: Path, source_slug: str, force: bool) -> tuple[dict[str, An
         if page_path.exists() and not force:
             failures.append(f"{concept_slug}: page already exists; rerun with --force only for intentional overwrite")
             continue
-        page_text = render_page(source_slug, concept, relevant, evidence_blocks, refs)
+        page_text = format_page(render_page(source_slug, concept, relevant, evidence_blocks, refs))
         page_path.write_text(page_text, encoding="utf-8")
         validation = validate_page(page_path, wiki, source_slug, concept_slug, presentation_block_ids, chapter_block_ids, vault_index)
         if validation["issues"]:

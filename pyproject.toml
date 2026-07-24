@@ -12,6 +12,8 @@ dependencies = [
   "pypdf==5.9.0",
   "PyYAML==6.0.2",
   "requests==2.32.4",
+  "mdformat==1.0.0",
+  "mdformat-frontmatter==2.1.2",
 ]
 
 [project.optional-dependencies]

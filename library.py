@@ -26,6 +26,7 @@ RUNNERS = (
     "chapter_splitter",
     "extraction_units",
     "fidelity_reconstructor",
+    "format_pages",
     "html_table_converter",
     "image_chapter_mapper",
     "latex_slug_filter",
@@ -81,7 +82,7 @@ def supported_python(version: tuple[int, int] = sys.version_info[:2]) -> bool:
 def doctor(args: argparse.Namespace) -> int:
     checks: list[tuple[str, bool, str]] = []
     checks.append(("Python >= 3.12", supported_python(), sys.version.split()[0]))
-    for module in ("pydantic", "requests", "pypdf", "yaml"):
+    for module in ("mdformat", "mdformat_frontmatter", "pydantic", "requests", "pypdf", "yaml"):
         try:
             importlib.import_module(module)
             checks.append((f"import {module}", True, "ok"))

@@ -1418,6 +1418,46 @@ def test_phase34_demotes_wrong_quote_without_failing_lane(tmp: Path) -> None:
     assert grounding["claims"][4]["effective_confidence"] == "AMBIGUOUS"
 
 
+def test_phase5_format_page_round_trip_preserves_obsidian_and_latex(tmp: Path) -> None:
+    from _meta.scripts import library_phase5_pages as phase5
+
+    page = """---
+title: Formatter
+---
+
+# Formatter
+
+![[raw/papers/book/chapters/ch-01#^book-ch01-0001]]
+
+Evidence: `^book-ch01-0001`
+
+$$
+E = mc^2
+$$
+"""
+    expected_anchor_count = len(phase5.OBSIDIAN_BLOCK_ANCHOR_RE.findall(page))
+    formatted = phase5.format_page(page)
+    assert phase5.format_page(formatted) == formatted
+    assert len(phase5.OBSIDIAN_EMBED_OPEN_RE.findall(formatted)) == 1
+    assert len(phase5.OBSIDIAN_BLOCK_ANCHOR_RE.findall(formatted)) == expected_anchor_count
+    assert "$$\nE = mc^2\n$$" in formatted
+
+
+def test_format_pages_runner_previews_then_applies(tmp: Path) -> None:
+    from _meta.scripts.format_pages import format_existing_pages
+
+    wiki = tmp / "wiki"
+    page = wiki / "concepts" / "page.md"
+    page.parent.mkdir(parents=True)
+    page.write_text("# Page", encoding="utf-8")
+    preview = format_existing_pages(wiki, False)
+    assert preview == {"mode": "dry-run", "files_scanned": 1, "files_changed": 1}
+    assert page.read_text(encoding="utf-8") == "# Page"
+    applied = format_existing_pages(wiki, True)
+    assert applied == {"mode": "apply", "files_scanned": 1, "files_changed": 1}
+    assert page.read_text(encoding="utf-8") == "# Page\n"
+
+
 def test_phase5_marks_inferred_claims(tmp: Path) -> None:
     from _meta.scripts import library_phase5_pages as phase5
 
