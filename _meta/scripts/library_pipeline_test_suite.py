@@ -645,6 +645,38 @@ def test_phase23_runner_writes_gate_and_report(tmp: Path) -> None:
     assert second_report["total_added"] == 0
 
 
+def test_phase23_reports_near_duplicate_headers_and_audit_requires_ack(tmp: Path) -> None:
+    from _meta.scripts.library_audit import LibraryAudit
+
+    wiki = tmp / "wiki"
+    slug = "book-near-duplicate"
+    raw = write_phase23_fixture(wiki, slug)
+    header = "## Repeated header explains the same source context with enough words to make a five word shingle signature stable and comparable"
+    (raw / "chapters" / "ch-01-concept.md").write_text(
+        f"{header} ^{slug}-ch01-0001\n{header} ^{slug}-ch01-0002\nA supporting body sentence is annotated by the runner.\n",
+        encoding="utf-8",
+    )
+    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase23_blocks.py"), "--slug", slug, "--wiki", str(wiki)])
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    report = json.loads((raw / "block_annotator-report.json").read_text(encoding="utf-8"))
+    suspect = {"a": f"{slug}-ch01-0001", "b": f"{slug}-ch01-0002", "similarity": 1.0}
+    assert suspect in report["duplicate_suspects"]
+
+    def audit_for(ack: set[str]) -> dict:
+        audit = LibraryAudit(slug, wiki, tmp / "audit.json", ack=ack)
+        for name in dir(audit):
+            if name.startswith("check_") and name != "check_ch05_duplicate_block_suspects":
+                setattr(audit, name, lambda: None)
+        audit.run_all()
+        return audit.generate_report()
+
+    unacknowledged = audit_for(set())
+    assert not unacknowledged["overall_pass"]
+    assert any(check["id"] == f"DUP_{suspect['a']}_{suspect['b']}" and not check["passed"] for check in unacknowledged["checks"])
+    acknowledged = audit_for({f"DUP_{suspect['a']}_{suspect['b']}"})
+    assert acknowledged["overall_pass"]
+
+
 def test_phase23_rejects_wrong_slug_block_ids(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-wrong-blocks"

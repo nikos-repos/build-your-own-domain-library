@@ -19,6 +19,7 @@ import re
 import sys
 from pathlib import Path
 from domain_library.pipeline.common import write_json
+from _meta.scripts._minhash import estimated_jaccard, signature, words
 from typing import Set, List, Dict
 
 
@@ -102,6 +103,43 @@ def collect_block_ids_from_extractions(extractions_dir: Path) -> Dict[str, List[
     return referenced
 
 
+def collect_block_texts(chapter_paths: List[Path], slug: str) -> Dict[str, str]:
+    """Return annotated block text keyed by its same-slug block ID."""
+    pattern = re.compile(rf"\^(?P<id>{re.escape(slug)}-ch\d+-\d+)\b")
+    blocks: Dict[str, str] = {}
+    for path in sorted(chapter_paths):
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        for index, line in enumerate(lines):
+            for match in pattern.finditer(line):
+                text = line[:match.start()].strip()
+                if not text and line.strip() == match.group(0):
+                    table: List[str] = []
+                    cursor = index - 1
+                    while cursor >= 0 and lines[cursor].lstrip().startswith("|"):
+                        table.append(lines[cursor])
+                        cursor -= 1
+                    text = "\n".join(reversed(table))
+                blocks[match.group("id")] = text
+    return blocks
+
+
+def duplicate_suspects(chapter_paths: List[Path], slug: str, threshold: float = 0.85) -> List[dict]:
+    """Find same-slug near-duplicate blocks without affecting validity."""
+    signatures = [
+        (block_id, signature(tokens))
+        for block_id, text in sorted(collect_block_texts(chapter_paths, slug).items())
+        if len(tokens := words(text)) >= 20
+    ]
+    suspects: List[dict] = []
+    # ponytail: all-pairs comparison is sufficient for a few thousand blocks; add banded LSH only when profiling proves it necessary.
+    for index, (left_id, left_signature) in enumerate(signatures):
+        for right_id, right_signature in signatures[index + 1:]:
+            similarity = estimated_jaccard(left_signature, right_signature)
+            if similarity >= threshold:
+                suspects.append({"a": left_id, "b": right_id, "similarity": round(similarity, 4)})
+    return suspects
+
+
 def validate(slug: str, chapters_dir: Path, extractions_dir: Path) -> dict:
     """Run the full validation and return a report."""
     print(f"Collecting block IDs from chapters: {chapters_dir}")
@@ -126,7 +164,11 @@ def validate(slug: str, chapters_dir: Path, extractions_dir: Path) -> dict:
         "referenced_block_ids": len(referenced_ids),
         "missing_count": len(missing),
         "missing": missing[:50],  # cap at 50
-        "valid": len(missing) == 0
+        "duplicate_suspects": duplicate_suspects(
+            [path for path in chapters_dir.glob("*.md") if ".orig." not in path.name],
+            slug,
+        ),
+        "valid": len(missing) == 0,
     }
 
     return report

@@ -134,7 +134,8 @@ copies aggregate tokens and per-phase totals into its `cost` report field.
   `domain-library run prune_raw --slug <slug> --apply` deletes
   recreatable PDF chunks once fidelity has PASSed (dry-run without
   `--apply`).
-- **Completion claim** requires the post-phase: grounding QA + audit exit 0
-  (with `--ack` for hand-verified manual checks). "Pages exist" is not done.
+- **Completion claim** requires the post-phase: grounding QA + audit exit 0.
+  Review every `block_annotator-report.json` `duplicate_suspects` pair before
+  passing its exact `--ack DUP_<a>_<b>` identifier. "Pages exist" is not done.
 
 # 

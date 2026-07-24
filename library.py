@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 from domain_library.paths import repository_root
-from domain_library.pipeline.common import gate_path, load_state, read_json, validate_slug, write_gate, write_state
+from domain_library.pipeline.common import gate_path, load_domain_config, load_state, read_json, validate_slug, write_gate, write_state
 
 ROOT = repository_root(Path(__file__))
 SCRIPTS = ROOT / "_meta" / "scripts"

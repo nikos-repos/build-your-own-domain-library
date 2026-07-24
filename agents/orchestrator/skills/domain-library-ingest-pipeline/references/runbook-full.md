@@ -110,7 +110,7 @@ Phase 2.3 is gated by:
 domain-library run library_phase23_blocks --slug "$SLUG"
 ```
 
-The Phase 2.3 runner requires Phase 2.2 `PASS`, rejects bare fallback chunks, fails on wrong-slug/malformed/duplicate/mismatched block IDs, annotates substantive body lines idempotently, writes `raw/papers/$SLUG/block_annotator-report.json`, writes `_meta/extractions/$SLUG/gates/phase-2.3.json`, and advances `pipeline-state.json` to `READY_FOR_2.4`.
+The Phase 2.3 runner requires Phase 2.2 `PASS`, rejects bare fallback chunks, fails on wrong-slug/malformed/duplicate/mismatched block IDs, annotates substantive body lines idempotently, records advisory same-slug MinHash `duplicate_suspects` for blocks with at least 20 words in `raw/papers/$SLUG/block_annotator-report.json`, writes `_meta/extractions/$SLUG/gates/phase-2.3.json`, and advances `pipeline-state.json` to `READY_FOR_2.4`.
 
 Phase 2.4 is gated by:
 
@@ -282,4 +282,4 @@ The final audit also reads `cost-ledger.jsonl` and writes
 `cost.by_phase` into the audit JSON. It reports raw usage only; do not infer
 USD from these totals.
 
-The final declaration of completion requires `library_audit.py` exit code 0.
+The final declaration of completion requires `library_audit.py` exit code 0. Review each `block_annotator-report.json` `duplicate_suspects` pair and pass `--ack DUP_<a>_<b>` only after confirming it is acceptable.

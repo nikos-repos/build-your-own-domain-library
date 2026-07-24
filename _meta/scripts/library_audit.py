@@ -128,6 +128,7 @@ class LibraryAudit:
         self.check_ch02_block_ids_annotated()
         self.check_ch03_manifest_exists()
         self.check_ch04_no_stray_folders()
+        self.check_ch05_duplicate_block_suspects()
 
         # === Phase 3: Extraction ===
         self.check_ex06_one_chapter_per_subagent()
@@ -221,6 +222,34 @@ class LibraryAudit:
             check.fail(f"Missing block IDs in: {', '.join(missing[:5])}")
         else:
             check.ok(f"All {len(files)} chapter files have block IDs")
+
+    def check_ch05_duplicate_block_suspects(self):
+        report_path = self.chapters_dir.parent / "block_annotator-report.json"
+        check = self.add_check("CH-05", "Block annotation reported readable near-duplicate findings", "Phase 1-2")
+        if not report_path.exists():
+            check.fail("block_annotator-report.json not found")
+            return
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, IOError) as exc:
+            check.fail(f"block_annotator-report.json unreadable: {exc}")
+            return
+        suspects = report.get("duplicate_suspects")
+        if not isinstance(suspects, list):
+            check.fail("block_annotator-report.json missing duplicate_suspects")
+            return
+        check.ok(f"{len(suspects)} near-duplicate block suspects")
+        for suspect in suspects:
+            if not isinstance(suspect, dict) or not isinstance(suspect.get("a"), str) or not isinstance(suspect.get("b"), str):
+                check.fail(f"invalid duplicate suspect: {suspect!r}")
+                continue
+            duplicate = self.add_check(
+                f"DUP_{suspect['a']}_{suspect['b']}",
+                "Near-duplicate source blocks reviewed",
+                "Phase 1-2",
+                manual=True,
+            )
+            duplicate.fail(f"near-duplicate blocks {suspect['a']} and {suspect['b']} (similarity {suspect.get('similarity')})")
 
     def check_ch03_manifest_exists(self):
         check = self.add_check("CH-03", "Manifest generated during conversion", "Phase 1-2")

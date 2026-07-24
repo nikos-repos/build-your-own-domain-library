@@ -16,6 +16,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 
 from _meta.scripts.block_annotator import annotate_directory, chapter_number_from_name, is_bare_fallback_chunk
 from _meta.scripts.extraction_units import discover_units
+from _meta.scripts.blockid_validator import duplicate_suspects
 
 DEFAULT_WIKI = default_wiki()
 ANY_BLOCKLIKE_RE = re.compile(r"\^(?P<id>[A-Za-z0-9][A-Za-z0-9._-]*-ch\d{1,2}-\d+)\b")
@@ -194,6 +195,7 @@ def main() -> None:
         if annotator_report.get("status") != "PASS":
             raise RuntimeError(str(annotator_report.get("error", "block annotator failed")))
         validation = validate_annotation(paths, slug, annotator_report)
+        near_duplicates = duplicate_suspects(paths, slug)
         detailed_report = {
             **annotator_report,
             "manifest": rel(manifest_path, wiki),
@@ -205,6 +207,7 @@ def main() -> None:
                 "duplicate_block_ids": validation["scan"]["duplicate_block_ids"],
                 "empty_substantive_files": validation["empty_substantive_files"],
             },
+            "duplicate_suspects": near_duplicates,
             "generated_at": utc_now(),
         }
         write_json(report_path, detailed_report)
