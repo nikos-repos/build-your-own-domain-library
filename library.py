@@ -29,6 +29,7 @@ RUNNERS = (
     "html_table_converter",
     "image_chapter_mapper",
     "latex_slug_filter",
+    "library_add",
     "library_audit",
     "library_phase1_ocr",
     "library_phase23_blocks",

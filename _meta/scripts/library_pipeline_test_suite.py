@@ -476,6 +476,99 @@ def test_phase2_manual_boundaries_write_gates(tmp: Path) -> None:
     assert {path: path.read_bytes() for path in before} == before
 
 
+def test_websec_rejects_unsafe_urls_redirects_and_oversized_responses(tmp: Path) -> None:
+    from urllib.request import Request
+
+    from domain_library.pipeline import websec
+
+    assert websec.validate_url("http://example.com") == "http://example.com"
+    assert websec.validate_url("https://example.com") == "https://example.com"
+    for url in ("file:///etc/passwd", "ftp://example.com/file", "data:text/plain,nope", "//example.com"):
+        try:
+            websec.validate_url(url)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"accepted unsafe URL: {url}")
+    try:
+        websec._NoFileRedirectHandler().redirect_request(Request("https://example.com"), None, 302, "Found", {}, "file:///etc/passwd")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("accepted file redirect")
+
+    class Response:
+        status = code = 200
+
+        def __init__(self) -> None:
+            self.chunks = iter([b"x" * 65_537, b""])
+
+        def __enter__(self) -> "Response":
+            return self
+
+        def __exit__(self, *_: object) -> bool:
+            return False
+
+        def read(self, _: int) -> bytes:
+            return next(self.chunks)
+
+    class Opener:
+        def open(self, *_: object, **__: object) -> Response:
+            return Response()
+
+    original_opener = websec._build_opener
+    websec._build_opener = lambda: Opener()  # type: ignore[assignment]
+    try:
+        try:
+            websec.safe_fetch("https://example.com/oversized", max_bytes=65_536)
+        except OSError:
+            pass
+        else:
+            raise AssertionError("accepted oversized response")
+    finally:
+        websec._build_opener = original_opener
+
+
+def test_library_add_detects_arxiv_and_escapes_yaml(tmp: Path) -> None:
+    from _meta.scripts import library_add
+    import yaml
+
+    url = "https://arxiv.org/abs/1706.03762"
+    assert library_add.detect_url_type(url) == "arxiv"
+    assert library_add.arxiv_pdf_url(url) == "https://arxiv.org/pdf/1706.03762.pdf"
+    injected = 'Hostile"\nmode: INJECTED\t\u2028'
+    frontmatter = f'---\ntitle: "{library_add._yaml_str(injected)}"\n---\n'
+    parsed = yaml.safe_load(frontmatter.removeprefix("---\n").removesuffix("---\n"))
+    assert parsed == {"title": injected}
+
+
+def test_library_add_article_reaches_phase23_with_block_ids(tmp: Path) -> None:
+    from _meta.scripts import library_add
+
+    wiki = tmp / "wiki"
+    slug = "article-add"
+    source = b"<html><head><title>Example Article</title></head><body><p>A source-grounded article paragraph.</p></body></html>"
+    original_fetch = library_add.safe_fetch
+    original_convert = library_add.html_to_markdown
+    library_add.safe_fetch = lambda _: source
+    library_add.html_to_markdown = lambda _: "A source-grounded article paragraph."
+    try:
+        result = library_add.ingest("https://example.com/article", wiki, slug)
+    finally:
+        library_add.safe_fetch = original_fetch
+        library_add.html_to_markdown = original_convert
+
+    assert result.kind == "article"
+    phase1 = json.loads((wiki / "_meta" / "extractions" / slug / "gates" / "phase-1.json").read_text(encoding="utf-8"))
+    assert phase1["mode"] == "SKIPPED_NON_PDF"
+    phase2 = run([sys.executable, str(SCRIPT_DIR / "library_phase2_chapters.py"), "--slug", slug, "--wiki", str(wiki)])
+    assert phase2.returncode == 0, phase2.stdout + phase2.stderr
+    phase23 = run([sys.executable, str(SCRIPT_DIR / "library_phase23_blocks.py"), "--slug", slug, "--wiki", str(wiki)])
+    assert phase23.returncode == 0, phase23.stdout + phase23.stderr
+    chapter = (wiki / "raw" / "papers" / slug / "chapters" / "ch-01-article.md").read_text(encoding="utf-8")
+    assert f"^{slug}-ch01-" in chapter
+
+
 def test_fingerprint_paths_are_stable_and_content_addressed(tmp: Path) -> None:
     from domain_library.pipeline.common import fingerprint_paths
 

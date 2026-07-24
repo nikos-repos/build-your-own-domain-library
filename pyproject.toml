@@ -14,6 +14,9 @@ dependencies = [
   "requests==2.32.4",
 ]
 
+[project.optional-dependencies]
+web = ["markdownify==1.2.2"]
+
 [project.scripts]
 domain-library = "library:main"
 

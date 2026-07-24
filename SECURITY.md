@@ -15,6 +15,13 @@ the repository owner.
 The endpoint is deliberately not configurable, so a malicious config or
 environment variable cannot redirect your key to another host.
 
+## Remote URL ingest
+
+`library_add` accepts only HTTP(S) URLs, re-validates every redirect target,
+limits a response to 50 MiB, and uses a 60-second timeout. This boundary
+prevents local-file redirects; it does not make remote content trustworthy.
+
+
 ## Private source data
 
 `raw/`, `_meta/extractions/`, `_meta/reports/`, and `concepts/` are gitignored

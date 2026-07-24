@@ -34,6 +34,15 @@ cp .env.example .env
 domain-library doctor --full
 ```
 
+### URL and article intake
+
+Use `domain-library run library_add URL [--slug "$SLUG"]`. arXiv and `.pdf`
+URLs download to `raw/dropbox/` and print the exact `start` command. For HTML,
+first install `pip install -e '.[web]'`; the runner writes
+`raw/articles/<slug>/article.md`, skips OCR, and starts the normal pipeline at
+Phase 2.1. Video and transcripts are intentionally unsupported.
+
+
 ### Configuration and secrets
 
 Customize `_meta/config/domain.json` for your field. Its `lanes` array defines the specialist prompt contracts and expected outputs. The specialist worker prompt contracts live under `agents/library-workers/` (one folder per lane, referenced by `domain.json`).
