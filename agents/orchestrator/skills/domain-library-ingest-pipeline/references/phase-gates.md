@@ -58,5 +58,5 @@ overwrite policy and is not required for metadata invalidation.
 
 ```bash
 python3 -m py_compile _meta/scripts/*.py
-domain-library run library_pipeline_test_suite
+python -m tests.library_pipeline_test_suite
 ```

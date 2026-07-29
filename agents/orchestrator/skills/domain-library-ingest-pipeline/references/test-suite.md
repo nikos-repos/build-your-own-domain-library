@@ -3,7 +3,7 @@
 The architecture includes executable smoke tests in:
 
 ```text
-_meta/scripts/library_pipeline_test_suite.py
+tests/library_pipeline_test_suite.py
 ```
 
 ## Tests included
@@ -39,7 +39,6 @@ _meta/scripts/library_pipeline_test_suite.py
 | `test_installed_command_works_from_a_nested_directory`       | editable install resolves the repository root without fixed parent offsets                                                                                                                                    |
 | `test_python_support_policy`                                 | Python 3.12 and 3.13 are supported; 3.11 remains rejected                                                                                                                                                   |
 | `test_production_code_has_no_path_bootstraps`                | production modules cannot reintroduce `sys.path.insert` or fixed `parents[n]` roots                                                                                                                         |
-| `test_docs_drift_checker_tracks_live_tree`                   | drift checking scans the actual live skill tree and verifies its dynamic test catalog                                                                                                                       |
 | `test_phase31_rejects_wrong_slug_blocks`                     | wrong-source block IDs cannot enter source indexes                                                                                                                                                         |
 | `test_phase31_rejects_duplicate_block_ids`                   | source indexes require exact one-to-one block coverage                                                                                                                                                     |
 | `test_phase31_supports_split_part_units`                     | split part units get their own source indexes                                                                                                                                                              |
@@ -102,7 +101,7 @@ _meta/scripts/library_pipeline_test_suite.py
 ```bash
 cd /path/to/build-your-own-domain-library
 python3 -m py_compile _meta/scripts/*.py
-domain-library run library_pipeline_test_suite
+python -m tests.library_pipeline_test_suite
 ```
 
 ## Required before final completion on real ingest

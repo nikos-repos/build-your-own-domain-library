@@ -14,7 +14,7 @@ Keep changes small and prove the user-visible behavior they protect.
 
 ```bash
 python3 -m py_compile _meta/scripts/*.py
-domain-library run library_pipeline_test_suite
+python -m tests.library_pipeline_test_suite
 bash _meta/scripts/docs_drift_check.sh .
 ```
 

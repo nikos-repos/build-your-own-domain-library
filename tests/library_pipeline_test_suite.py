@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Executable smoke tests for proposed Domain Library pipeline architecture."""
+"""Executable smoke tests for current Domain Library pipeline architecture."""
 from __future__ import annotations
 
 import argparse
@@ -13,7 +13,7 @@ from pathlib import Path
 from domain_library.paths import default_wiki, repository_root
 from typing import Any
 
-SCRIPT_DIR = Path(__file__).resolve().parent
+SCRIPT_DIR = repository_root(Path(__file__)) / "_meta" / "scripts"
 
 from _meta.scripts import scoring_layer
 from _meta.scripts import wiki_integrity
@@ -24,9 +24,7 @@ from _meta.scripts.verify_image_refs import verify as verify_images
 
 
 def run(cmd: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess:
-    # LIBRARY_SMOKE_RUNNING stops scripts under test (e.g. phase 5's
-    # publish hook) from re-invoking this suite recursively.
-    env = dict(os.environ, LIBRARY_SMOKE_RUNNING="1")
+    env = dict(os.environ)
     root = str(repository_root(Path(__file__)))
     env["PYTHONPATH"] = root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=30, env=env)
@@ -616,14 +614,20 @@ def test_rerun_marks_only_requested_and_later_gates_stale(tmp: Path) -> None:
     sentinel = wiki / "raw" / "papers" / slug / "artifact.txt"
     sentinel.parent.mkdir(parents=True)
     sentinel.write_text("preserve", encoding="utf-8")
-    original_root = library.ROOT
-    library.ROOT = wiki
+    (wiki / "library.py").write_text("", encoding="utf-8")
+    (wiki / "_meta" / "config").mkdir(parents=True, exist_ok=True)
+    (wiki / "_meta" / "config" / "domain.json").write_text("{}", encoding="utf-8")
+    previous_wiki_path = os.environ.get("WIKI_PATH")
+    os.environ["WIKI_PATH"] = str(wiki)
     try:
         assert library.rerun(argparse.Namespace(slug=slug, from_phase="3.3", yes=False)) == 2
         assert json.loads(records["3.3"][0].read_text(encoding="utf-8")) == records["3.3"][1]
         assert library.rerun(argparse.Namespace(slug=slug, from_phase="3.3", yes=True)) == 0
     finally:
-        library.ROOT = original_root
+        if previous_wiki_path is None:
+            os.environ.pop("WIKI_PATH", None)
+        else:
+            os.environ["WIKI_PATH"] = previous_wiki_path
 
     assert json.loads(records["3.2"][0].read_text(encoding="utf-8")) == records["3.2"][1]
     for phase in ("3.3", "3.4"):
@@ -973,13 +977,6 @@ def test_production_code_has_no_path_bootstraps(tmp: Path) -> None:
         text = path.read_text(encoding="utf-8")
         assert "sys.path.insert" not in text, path
         assert ".parents[" not in text, path
-
-
-def test_docs_drift_checker_tracks_live_tree(tmp: Path) -> None:
-    root = default_wiki()
-    proc = run(["bash", str(root / "_meta" / "scripts" / "docs_drift_check.sh"), str(root)], cwd=root)
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert "catalogued test rows:" in proc.stdout
 
 
 def test_phase31_rejects_wrong_slug_blocks(tmp: Path) -> None:
