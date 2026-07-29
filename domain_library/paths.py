@@ -14,7 +14,7 @@ def repository_root(start: Path | None = None) -> Path:
         if (current / "_meta" / "config" / "domain.json").is_file() and (current / "library.py").is_file():
             return current
         if current == current.parent:
-            raise FileNotFoundError("not inside a Domain Library repository; pass --wiki")
+            raise FileNotFoundError("run from a Domain Library checkout or set WIKI_PATH")
         current = current.parent
 
 
