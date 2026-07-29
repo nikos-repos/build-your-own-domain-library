@@ -22,7 +22,7 @@ HITS=$(grep -rn '\[\[source#' _meta/contracts _meta/templates agents/orchestrato
 if [ -n "$HITS" ]; then echo "$HITS"; note "banned [[source# embed form in a live instruction doc"; fi
 
 echo "== 3. smoke-test claims and catalog =="
-SUITE=_meta/scripts/library_pipeline_test_suite.py
+SUITE=tests/library_pipeline_test_suite.py
 CATALOG=agents/orchestrator/skills/domain-library-ingest-pipeline/references/test-suite.md
 ACTUAL=$(grep -c '^def test_' "$SUITE" 2>/dev/null || echo 0)
 echo "actual test functions: $ACTUAL"
@@ -57,8 +57,11 @@ done < <(find . -name .env -not -path './.git/*' 2>/dev/null)
 
 echo "== 6. private-era banned strings =="
 BANNED='Quant-Library|quantlib_|quantdefs|quantmath|quantexamples|quantwarnings|quantecontext|OMP-Quant|/home/niko|C:\\Users|~/\.omp'
-HITS=$(grep -rnE "$BANNED" --include="*.py" --include="*.md" --include="*.sh" --include="*.json" "${DOC_ROOTS[@]}" ./*.md 2>/dev/null \
-  | grep -v -e "docs/history/" -e "docs_drift_check" || true)
+# Scan the entire tracked text tree (library.py, domain_library/**, .github/**,
+# _meta/**, agents/**, pyproject.toml, requirements files, root docs, etc.);
+# only this checker is excluded, since it defines the banned pattern it
+# searches for.
+HITS=$(git grep -nE "$BANNED" -- . ':(exclude)_meta/scripts/docs_drift_check.sh' || true)
 if [ -n "$HITS" ]; then echo "$HITS"; note "private-era banned string above — remove before release"; fi
 
 echo "== 7. referenced repo paths that do not exist =="

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Resolve API GLM-OCR output for the proposed Domain Library pipeline.
+"""Resolve API GLM-OCR output for the Domain Library pipeline.
 
 This script is intentionally API-only. It normalizes the API OCR output tuple
 used by Phase 1.5 and Phase 2.4:

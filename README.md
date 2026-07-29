@@ -28,10 +28,12 @@ cd build-your-own-domain-library
 python3 -m venv .venv  # Python 3.12+
 . .venv/bin/activate
 pip install -r requirements.lock
-pip install --no-deps -e .
+pip install --no-deps .
 cp .env.example .env
 # Edit .env and replace ZHIPU_API_KEY=replace_me with your key.
-domain-library doctor --full
+domain-library doctor
+python -m tests.library_pipeline_test_suite
+bash _meta/scripts/docs_drift_check.sh .
 ```
 
 ### URL and article intake

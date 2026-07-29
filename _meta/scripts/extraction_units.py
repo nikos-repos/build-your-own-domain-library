@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shared extraction-unit discovery for the proposed Domain Library pipeline.
+"""Shared extraction-unit discovery for the Domain Library pipeline.
 
 The unit id is the stable namespace that prevents chapter/part collisions.
 Examples:
