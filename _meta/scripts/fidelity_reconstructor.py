@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""
-fidelity_reconstructor.py — Reconstruct full-fidelity markdown from GLM-OCR output.
+"""Reconstruct page-ordered normalized OCR regions into Markdown.
 
-Accepts GLM-OCR's JSON output format (per-page region lists) and writes a unified
-book_fidelity.md that preserves all content types in document order.
+Accepts the legacy GLM region-list shape and normalized page-mixed output, then
+writes a unified book_fidelity.md in document order. The accounting ratio
+reported by this script measures emitted regions; it is not parsing accuracy.
 
-GLM-OCR JSON schema (per page):
+Normalized OCR schema (per page):
   [
     [  // page 0
       {"index": 0, "label": "text",    "content": "...", "bbox_2d": [x1,y1,x2,y2], "native_label": "text"},
@@ -16,21 +16,8 @@ GLM-OCR JSON schema (per page):
     [...]  // page 1
   ]
 
-Usage:
-    domain-library run fidelity_reconstructor \\
-        --slug example-book \\
-        --input output/example-book/example-book.json \\
-        --output raw/papers/example-book/book_fidelity.md \\
-        [--images-dir output/example-book/imgs] \\
-        [--dry-run]
-
-Compared to the retired local-OCR reconstruction path:
-  - Reads GLM-OCR JSON (simpler, per-page)
-  - Formulas come pre-rendered as LaTeX (no VISION_EQUATION_NEEDED)
-  - Tables come as HTML <table> (same format → html_table_converter.py still works)
-  - Images saved as imgs/cropped_page{N}_idx{M}.jpg
-  - Code blocks detected in text regions via fence markers
-  - Header hierarchy inferred from native_label + content patterns
+The normalized wrapper may add top-level engine, fallback_engine, parser, and
+per-page engine metadata. Region lists remain unchanged.
 """
 
 import argparse
@@ -39,37 +26,68 @@ import os
 import re
 import sys
 from pathlib import Path
+from typing import Any
 from domain_library.pipeline.common import write_json
 
-# Import table converter (works with GLM-OCR HTML tables too)
+# Import table converter (works with normalized HTML tables too)
 from html_table_converter import convert_html_table
 
 
-# Block types that may need vision enrichment (GLM-OCR produces LaTeX for formulas,
-# so VISION markers are only needed for truly unresolvable images)
-VISION_TYPES = set()  # GLM-OCR handles formulas natively!
+# Block types that may need vision enrichment. Formula regions already contain
+# their parser-provided notation, so markers are for unresolvable images only.
+VISION_TYPES = set()
 
 # Noise types to skip entirely
 SKIP_NATIVE_LABELS = {"vision_footnote", "page_number", "number", "header"}
 
 
-def read_glmocr_json(path: str) -> list[list[dict]]:
-    """Read and validate GLM-OCR JSON output.
-
-    Expected format: list of pages, each page is a list of regions.
-    Each region: {"index", "label", "content", "bbox_2d", "native_label", ...}
-    """
+def read_normalized_ocr_json(path: str) -> tuple[list[list[dict]], dict[str, Any]]:
+    """Read normalized OCR regions and their available engine provenance."""
     with open(path, "r", encoding="utf-8") as f:
-        data = json.load(f)
+        raw_data = json.load(f)
 
-    # Accept the GLM-OCR CLI wrapper as well as raw API layout arrays.
+    provenance: dict[str, Any] = {"engine": "glm-ocr-api"}
+    if isinstance(raw_data, dict):
+        for candidate in (raw_data, raw_data.get("result")):
+            if isinstance(candidate, dict):
+                engine = candidate.get("engine")
+                if isinstance(engine, str) and engine.strip():
+                    provenance["engine"] = engine
+                    break
+        fallback_engine = raw_data.get("fallback_engine")
+        if isinstance(fallback_engine, str) and fallback_engine.strip():
+            provenance["fallback_engine"] = fallback_engine
+        source_revision = raw_data.get("source_revision")
+        parse_quality = raw_data.get("parse_quality")
+        if not isinstance(source_revision, str) and isinstance(parse_quality, dict):
+            source_revision = parse_quality.get("source_revision")
+        if isinstance(source_revision, str) and source_revision.strip():
+            provenance["source_revision"] = source_revision
+        parser = raw_data.get("parser")
+        if isinstance(parser, dict):
+            name = parser.get("name")
+            if isinstance(name, str) and name.strip():
+                provenance["parser"] = name
+        page_engine_counts: dict[str, int] = {}
+        for page in raw_data.get("pages", []):
+            if isinstance(page, dict):
+                engine = page.get("engine")
+                if isinstance(engine, str) and engine.strip():
+                    page_engine_counts[engine] = page_engine_counts.get(engine, 0) + 1
+        if page_engine_counts:
+            provenance["page_engines"] = ", ".join(
+                f"{engine}={count}" for engine, count in page_engine_counts.items()
+            )
+
+    data = raw_data
+    # Accept normalized wrappers as well as legacy raw region lists.
     if isinstance(data, dict):
         if isinstance(data.get("layout_details"), list):
             data = data["layout_details"]
         elif isinstance(data.get("result"), dict) and isinstance(data["result"].get("layout_details"), list):
             data = data["result"]["layout_details"]
         elif isinstance(data.get("chunks"), list):
-            # Domain Library resumable GLM-OCR wrapper: concatenate each chunk's
+            # Legacy resumable GLM-OCR wrapper: concatenate each chunk's
             # per-page layout_details while preserving document order.
             pages = []
             for chunk in sorted(data["chunks"], key=lambda c: c.get("start_page", c.get("chunk_index", 0))):
@@ -90,7 +108,7 @@ def read_glmocr_json(path: str) -> list[list[dict]]:
                 sys.exit(1)
         else:
             print(
-                f"ERROR: Expected JSON array or CLI wrapper with layout_details, got object keys {list(data.keys())}",
+                f"ERROR: Expected JSON array or normalized wrapper with layout_details, got object keys {list(data.keys())}",
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -99,18 +117,14 @@ def read_glmocr_json(path: str) -> list[list[dict]]:
         print(f"ERROR: Expected JSON array, got {type(data).__name__}", file=sys.stderr)
         sys.exit(1)
 
-    # Handle both flat list and nested list formats
+    # Handle both flat list and nested list formats.
     if data and isinstance(data[0], dict):
-        # Single page or flat list
         data = [data]
-    elif data and isinstance(data[0], list):
-        # Multi-page nested format
-        pass
-    else:
-        print(f"ERROR: Unexpected JSON structure", file=sys.stderr)
+    elif not data or not isinstance(data[0], list):
+        print("ERROR: Unexpected JSON structure", file=sys.stderr)
         sys.exit(1)
 
-    return data
+    return data, provenance
 
 
 def infer_header_level(region: dict) -> int:
@@ -194,8 +208,9 @@ def process_page(
     regions: list[dict],
     images_dir: str | None = None,
     slug: str = "",
+    output_parent: Path | None = None,
 ) -> tuple[list[str], dict]:
-    """Process one page of GLM-OCR regions into markdown lines.
+    """Process one page of normalized OCR regions into Markdown lines.
 
     Returns (lines, stats_dict).
     """
@@ -266,8 +281,13 @@ def process_page(
                 else:
                     stats["images_missing"] += 1
 
+                if images_dir and not is_remote and output_parent is not None:
+                    image_url = Path(os.path.relpath(full_path, output_parent)).as_posix()
+                else:
+                    image_url = image_path
+
                 alt = native_label.capitalize()
-                lines.append(f"![{alt}]({image_path})")
+                lines.append(f"![{alt}]({image_url})")
             else:
                 stats["images_missing"] += 1
                 lines.append(f"<!-- MISSING_IMAGE: page {page_idx}, index {idx} -->")
@@ -329,8 +349,9 @@ def reconstruct(
     images_dir: str | None = None,
     slug: str = "",
     dry_run: bool = False,
+    output_parent: Path | None = None,
 ) -> tuple[str, dict]:
-    """Reconstruct full-fidelity markdown from GLM-OCR pages."""
+    """Reconstruct page-ordered Markdown from normalized OCR regions."""
     all_lines: list[str] = []
     total_stats = {
         "text": 0, "header": 0, "code": 0, "formula": 0,
@@ -339,7 +360,9 @@ def reconstruct(
     }
 
     for page_idx, page_regions in enumerate(pages):
-        lines, stats = process_page(page_idx, page_regions, images_dir, slug)
+        lines, stats = process_page(
+            page_idx, page_regions, images_dir, slug, output_parent
+        )
         all_lines.extend(lines)
 
         for key in total_stats:
@@ -360,19 +383,19 @@ def reconstruct(
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Reconstruct full-fidelity markdown from GLM-OCR JSON output"
+        description="Reconstruct page-ordered Markdown from normalized OCR regions"
     )
     parser.add_argument("--slug", required=True, help="Book slug")
     parser.add_argument("--input", required=True,
-                        help="Path to GLM-OCR JSON output file")
+                        help="Path to normalized OCR JSON output file")
     parser.add_argument("--output", required=True,
                         help="Output markdown file path")
     parser.add_argument("--images-dir", default=None,
-                        help="Path to GLM-OCR imgs/ directory")
+                        help="Path to normalized OCR images directory")
     parser.add_argument("--dry-run", action="store_true",
                         help="Compute stats without writing output")
     parser.add_argument("--min-fidelity", type=float, default=0.95,
-                        help="Minimum required fidelity score")
+                        help="Minimum required region-accounting coverage")
     parser.add_argument("--require-images", action="store_true",
                         help="Exit nonzero when image regions lack local image files")
     parser.add_argument("--stats-json",
@@ -383,29 +406,28 @@ def main():
         print(f"ERROR: Input file not found: {args.input}", file=sys.stderr)
         sys.exit(1)
 
-    print(f"📖 GLM-OCR Fidelity Reconstruction: {args.slug}")
+    print(f"📖 OCR Region Reconstruction: {args.slug}")
     print(f"   Input: {args.input}")
 
-    pages = read_glmocr_json(args.input)
+    pages, provenance = read_normalized_ocr_json(args.input)
     total_regions = sum(len(p) for p in pages)
     print(f"   Pages: {len(pages)}")
     print(f"   Total regions: {total_regions}")
 
     markdown, stats = reconstruct(
-        pages, args.images_dir, args.slug, args.dry_run
+        pages, args.images_dir, args.slug, args.dry_run, Path(args.output).resolve().parent
     )
 
 
-    # Print stats
+    # Print region accounting statistics.
     print(f"\n{'=' * 60}")
-    print("  GLM-OCR Block Type Statistics")
+    print("  OCR Region Type Statistics")
     print(f"{'=' * 60}")
     for key in ("pages", "total_regions", "text", "header", "code",
                 "formula", "table", "image", "skipped"):
         print(f"  {key:20s}: {stats.get(key, 0):4d}")
 
-    print(f"\n  Formulas (native LaTeX): {stats['formula']}")
-    print(f"    ← No VISION_EQUATION_NEEDED markers needed!")
+    print(f"\n  Formula regions: {stats['formula']}")
 
     print(f"\n  Image verification:")
     print(f"    Found on disk:   {stats['images_found']}")
@@ -413,7 +435,7 @@ def main():
     if stats['images_missing'] > 0:
         print(f"\n  ⚠ WARNING: {stats['images_missing']} images missing")
 
-    # Fidelity score
+    # Region accounting coverage, not a source-page accuracy measurement.
     content_types = ("text", "header", "code", "formula", "table", "image")
     accounted = sum(stats[k] for k in content_types)
     total = stats.get("total_regions", 1)
@@ -422,11 +444,11 @@ def main():
     stats["accounted_regions"] = accounted
     stats["content_regions"] = content_regions
     stats["fidelity"] = fidelity
-    print(f"\n  Fidelity score: {fidelity:.2%} ({accounted}/{content_regions} content regions)")
+    print(f"\n  Region accounting coverage: {fidelity:.2%} ({accounted}/{content_regions} content regions)")
 
     failures = []
     if fidelity < args.min_fidelity:
-        failures.append(f"fidelity {fidelity:.2%} below required {args.min_fidelity:.2%}")
+        failures.append(f"region accounting coverage {fidelity:.2%} below required {args.min_fidelity:.2%}")
     if args.require_images and stats["image"] > 0:
         if not args.images_dir:
             failures.append("image regions present but --images-dir was not provided")
@@ -453,7 +475,10 @@ def main():
         os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
         with open(args.output, "w", encoding="utf-8") as f:
             f.write(f"<!-- fidelity_reconstructed: {args.slug} -->\n")
-            f.write(f"<!-- engine: GLM-OCR -->\n")
+            f.write(f"<!-- engine: {provenance['engine']} -->\n")
+            for key in ("fallback_engine", "page_engines", "parser", "source_revision"):
+                if key in provenance:
+                    f.write(f"<!-- {key}: {provenance[key]} -->\n")
             f.write(f"<!-- pages: {stats['pages']} | "
                     f"regions: {stats['total_regions']} | "
                     f"formulas_native: {stats['formula']} -->\n\n")
