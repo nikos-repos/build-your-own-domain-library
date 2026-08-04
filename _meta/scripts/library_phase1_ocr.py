@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Domain Library Phase 1/1.5 API GLM-OCR intake runner.
+"""Domain Library Phase 1/1.5 parser-aware PDF intake runner.
 
-This is the canonical OCR intake path. It is intentionally
-API-only: it calls the GLM-OCR skill CLI, materializes any API crop URLs as
-local assets, writes separate Phase 1 and Phase 1.5 gate artifacts, and refuses
-to advance on weak OCR, missing assets, or low fidelity.
+The default local Firecrawl PDF Inspector scans the complete source and routes
+only unsafe pages to GLM-OCR. ``--parser glm-ocr`` preserves the legacy
+whole-document GLM path, including crop materialization and Phase 1.5 gates.
 """
 from __future__ import annotations
 
@@ -60,6 +59,9 @@ ASSET_HOST_SUFFIXES = ("bigmodel.cn", "bigmodel.com", "ufileos.com")
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 IMAGE_URL_RE = re.compile(r"https?://[^\s\"'<>)]*", re.IGNORECASE)
 IMAGE_LABELS = {"image", "chart", "seal", "figure"}
+
+PDF_INSPECTOR_PARSER = "firecrawl-pdf-inspector"
+GLM_OCR_PARSER = "glm-ocr"
 
 
 from domain_library.pipeline.common import (  # shared plumbing — audit T10
@@ -148,6 +150,29 @@ def write_range(reader: PdfReader, start0: int, end0: int, path: Path) -> None:
         writer.write(fh)
 
 
+def write_bounded_pdf_range(
+    reader: PdfReader,
+    chunks_dir: Path,
+    lo: int,
+    hi: int,
+    max_bytes: int,
+    filename_prefix: str,
+    oversize_label: str,
+) -> tuple[int, Path]:
+    """Write one source range, shrinking it with the established byte gate."""
+    while True:
+        out = chunks_dir / f"{filename_prefix}-{lo:04d}-{hi:04d}.pdf"
+        if not out.exists() or out.stat().st_size == 0:
+            write_range(reader, lo - 1, hi, out)
+        if out.stat().st_size <= max_bytes or hi == lo:
+            break
+        out.unlink(missing_ok=True)
+        hi = max(lo, lo + (hi - lo) // 2 - 1)
+    if out.stat().st_size > max_bytes:
+        raise RuntimeError(f"single-page {oversize_label} exceeds byte gate: {out} ({out.stat().st_size} bytes)")
+    return hi, out
+
+
 def make_chunks(reader: PdfReader, chunks_dir: Path, max_pages: int, max_bytes: int) -> list[tuple[int, int, int, Path]]:
     chunks: list[tuple[int, int, int, Path]] = []
     page_count = len(reader.pages)
@@ -156,16 +181,7 @@ def make_chunks(reader: PdfReader, chunks_dir: Path, max_pages: int, max_bytes: 
     while consumed < page_count:
         lo = consumed + 1
         hi = min(page_count, consumed + max_pages)
-        while True:
-            out = chunks_dir / f"book-pages-{lo:04d}-{hi:04d}.pdf"
-            if not out.exists() or out.stat().st_size == 0:
-                write_range(reader, lo - 1, hi, out)
-            if out.stat().st_size <= max_bytes or hi == lo:
-                break
-            out.unlink(missing_ok=True)
-            hi = max(lo, lo + (hi - lo) // 2 - 1)
-        if out.stat().st_size > max_bytes:
-            raise RuntimeError(f"single-page chunk exceeds byte gate: {out} ({out.stat().st_size} bytes)")
+        hi, out = write_bounded_pdf_range(reader, chunks_dir, lo, hi, max_bytes, "book-pages", "chunk")
         chunks.append((chunk_idx, lo, hi, out))
         chunk_idx += 1
         consumed = hi
@@ -349,6 +365,353 @@ def normalize_image_refs(obj: Any, url_map: dict[str, str]) -> Any:
     return normalized
 
 
+def plan_firecrawl_normalization(inspection: dict[str, Any]) -> dict[str, Any]:
+    """Build normalized Firecrawl pages and exact GLM fallback slots."""
+    from domain_library.pipeline.firecrawl_pdf_inspector import validate_inspection
+
+    inspection = validate_inspection(inspection)
+    page_count = inspection["page_count"]
+    normalized_pages: list[dict[str, Any]] = []
+    layout_details: list[list[dict[str, Any]] | None] = []
+    page_markdown: list[str | None] = []
+    accepted_pages: list[int] = []
+    fallback_pages: list[int] = []
+    for record in inspection["pages"]:
+        page = record["page"] + 1
+        reasons = record["routing_causes"]
+        if reasons:
+            normalized_pages.append(
+                {
+                    "page": page,
+                    "engine": "glm-ocr-api",
+                    "status": "fallback",
+                    "fallback_reasons": reasons,
+                    "markdown_chars": 0,
+                }
+            )
+            layout_details.append(None)
+            page_markdown.append(None)
+            fallback_pages.append(page)
+            continue
+
+        markdown = record["markdown"]
+        normalized_pages.append(
+            {
+                "page": page,
+                "engine": "firecrawl-pdf-inspector",
+                "status": "accepted",
+                "fallback_reasons": [],
+                "markdown_chars": len(markdown),
+            }
+        )
+        layout_details.append(
+            [
+                {
+                    "index": 0,
+                    "label": "text",
+                    "native_label": "firecrawl_pdf_inspector",
+                    "content": markdown,
+                }
+            ]
+        )
+        page_markdown.append(markdown)
+        accepted_pages.append(page)
+
+    return {
+        "pages": normalized_pages,
+        "layout_details": layout_details,
+        "page_markdown": page_markdown,
+        "fallback_pages": fallback_pages,
+        "parse_quality": {
+            "status": "PASS",
+            "page_count": page_count,
+            "pages_sampled": inspection["pages_sampled"],
+            "page_number_base": 1,
+            "sidecar_page_number_base": 0,
+            "source_revision": inspection["pdf_inspector_revision"],
+            "lopdf_revision": inspection["lopdf_revision"],
+            "scan_strategy": inspection["scan_strategy"],
+            "image_detection": "invoked-xobjects-recursive",
+            "pages_needing_ocr": inspection["pages_needing_ocr"],
+            "image_xobject_pages": inspection["image_xobject_pages"],
+            "layout_pages": inspection["layout_pages"],
+            "accepted_pages": accepted_pages,
+            "fallback_pages": fallback_pages,
+        },
+    }
+
+
+def merge_firecrawl_layout_details(
+    plan: dict[str, Any], fallback_layouts: dict[int, list[dict[str, Any]]]
+) -> list[list[dict[str, Any]]]:
+    """Fill a validated Firecrawl plan with unchanged GLM page-region lists."""
+    expected = plan.get("fallback_pages")
+    layout_details = plan.get("layout_details")
+    if not isinstance(expected, list) or not isinstance(layout_details, list):
+        raise ValueError("invalid Firecrawl normalization plan")
+    if set(fallback_layouts) != set(expected):
+        raise ValueError("GLM fallback pages do not exactly match the Firecrawl plan")
+
+    merged: list[list[dict[str, Any]]] = []
+    for page, regions in enumerate(layout_details, start=1):
+        if regions is None:
+            fallback = fallback_layouts[page]
+            if not isinstance(fallback, list) or not all(isinstance(region, dict) for region in fallback):
+                raise ValueError(f"GLM fallback page {page} has invalid layout regions")
+            merged.append(fallback)
+        else:
+            merged.append(regions)
+    return merged
+
+
+def merge_firecrawl_book_markdown(plan: dict[str, Any], fallback_markdown: dict[int, str]) -> str:
+    """Derive diagnostic Markdown from the same ordered pages as merged regions."""
+    expected = plan.get("fallback_pages")
+    page_markdown = plan.get("page_markdown")
+    if not isinstance(expected, list) or not isinstance(page_markdown, list):
+        raise ValueError("invalid Firecrawl normalization plan")
+    if set(fallback_markdown) != set(expected):
+        raise ValueError("GLM fallback Markdown does not exactly match the Firecrawl plan")
+
+    pages: list[str] = []
+    for page, markdown in enumerate(page_markdown, start=1):
+        selected = fallback_markdown[page] if markdown is None else markdown
+        if not isinstance(selected, str) or not selected.strip():
+            raise ValueError(f"normalized page {page} has no Markdown")
+        pages.append(selected)
+    return "\n\n".join(pages).strip() + "\n"
+
+def fallback_source_pages(page_ids: list[int], page_count: int) -> list[int]:
+    """Validate the source-page set used to create page-scoped GLM PDFs."""
+    if not isinstance(page_count, int) or page_count < 1:
+        raise ValueError("fallback PDF has no source pages")
+    if not all(isinstance(page, int) and not isinstance(page, bool) for page in page_ids):
+        raise ValueError("fallback page IDs must be integers")
+    if len(set(page_ids)) != len(page_ids):
+        raise ValueError("fallback page IDs contain duplicates")
+    ordered = sorted(page_ids)
+    if any(page < 1 or page > page_count for page in ordered):
+        raise ValueError(f"fallback page IDs must be within 1..{page_count}")
+    return ordered
+
+
+def make_fallback_chunks(
+    reader: PdfReader,
+    chunks_dir: Path,
+    page_ids: list[int],
+    max_pages: int,
+    max_bytes: int,
+) -> list[dict[str, Any]]:
+    """Write bounded GLM PDFs for exactly the selected source pages."""
+    if max_pages < 1 or max_bytes < 1:
+        raise ValueError("fallback chunk limits must be positive")
+    selected = fallback_source_pages(page_ids, len(reader.pages))
+    chunks: list[dict[str, Any]] = []
+    chunk_index = 1
+    pos = 0
+    while pos < len(selected):
+        start_page = selected[pos]
+        end_pos = pos
+        while end_pos + 1 < len(selected) and selected[end_pos + 1] == selected[end_pos] + 1:
+            end_pos += 1
+        range_end = end_pos
+        while pos <= range_end:
+            lo = selected[pos]
+            hi_pos = min(range_end, pos + max_pages - 1)
+            hi, out = write_bounded_pdf_range(
+                reader, chunks_dir, lo, selected[hi_pos], max_bytes, "fallback-pages", "fallback"
+            )
+            hi_pos = pos + hi - lo
+            source_pages = selected[pos : hi_pos + 1]
+            chunks.append(
+                {
+                    "chunk_index": chunk_index,
+                    "start_page": lo,
+                    "end_page": hi,
+                    "source_pages": source_pages,
+                    "pdf": out,
+                }
+            )
+            chunk_index += 1
+            pos = hi_pos + 1
+    return chunks
+
+
+def map_fallback_response_pages(data: dict[str, Any], source_pages: list[int]) -> dict[int, list[dict[str, Any]]]:
+    """Map validated GLM local page IDs to their original source pages."""
+    if len(set(source_pages)) != len(source_pages):
+        raise ValueError("fallback response maps duplicate source pages")
+    raw = data.get("result")
+    details = data.get("layout_details")
+    if details is None and isinstance(raw, dict):
+        details = raw.get("layout_details")
+    if not isinstance(details, list) or not details:
+        raise ValueError("GLM fallback response has no page layout details")
+    if all(isinstance(region, dict) for region in details):
+        pages = [details]
+    elif all(isinstance(page, list) and all(isinstance(region, dict) for region in page) for page in details):
+        pages = details
+    else:
+        raise ValueError("GLM fallback response has invalid page layout details")
+    if len(pages) != len(source_pages):
+        raise ValueError(f"GLM fallback response expected {len(source_pages)} pages, received {len(pages)}")
+    local_page_ids = data.get("page_ids")
+    if local_page_ids is None and isinstance(raw, dict):
+        local_page_ids = raw.get("page_ids")
+    if local_page_ids is not None and local_page_ids != list(range(1, len(source_pages) + 1)):
+        raise ValueError("GLM fallback response local page IDs are not exactly the requested range")
+    return {source_page: pages[local_page] for local_page, source_page in enumerate(source_pages)}
+
+
+def fallback_page_markdown(regions: list[dict[str, Any]]) -> str:
+    """Derive page-local diagnostic Markdown without reusing chunk-wide text."""
+    parts: list[str] = []
+    for region in regions:
+        content = region.get("content")
+        if isinstance(content, str) and content.strip():
+            parts.append(content.strip())
+            continue
+        image_path = region.get("image_path")
+        if is_image_region(region) and isinstance(image_path, str) and image_path.startswith("imgs/"):
+            parts.append(f"![]({image_path})")
+    markdown = "\n\n".join(parts).strip()
+    if not markdown:
+        raise ValueError("GLM fallback page has no page-local Markdown")
+    return markdown
+
+
+def require_fallback_image_assets(
+    plan: dict[str, Any], fallback_layouts: dict[int, list[dict[str, Any]]], images_dir: Path
+) -> None:
+    """Require locally materialized GLM image regions for visual fallbacks."""
+    pages = plan.get("pages")
+    if not isinstance(pages, list):
+        raise ValueError("invalid Firecrawl normalization plan")
+    reasons_by_page: dict[int, list[Any]] = {}
+    for page in pages:
+        if not isinstance(page, dict) or not isinstance(page.get("page"), int):
+            raise ValueError("invalid Firecrawl normalized page")
+        reasons = page.get("fallback_reasons")
+        if not isinstance(reasons, list):
+            raise ValueError("invalid Firecrawl fallback reasons")
+        reasons_by_page[page["page"]] = reasons
+    for source_page, regions in fallback_layouts.items():
+        if "image_xobject" not in reasons_by_page.get(source_page, []):
+            continue
+        image_regions = [region for region in regions if is_image_region(region)]
+        if not image_regions:
+            raise ValueError(f"image fallback page {source_page} has no GLM image region")
+        for region in image_regions:
+            image_path = region.get("image_path")
+            path = Path(image_path) if isinstance(image_path, str) else None
+            if (
+                path is None
+                or path.is_absolute()
+                or path.parts[:1] != ("imgs",)
+                or len(path.parts) != 2
+                or not (images_dir / path.name).is_file()
+                or (images_dir / path.name).stat().st_size == 0
+            ):
+                raise ValueError(f"image fallback page {source_page} has no local image asset")
+
+
+def run_firecrawl_fallback_glm(
+    cli: Path,
+    wiki: Path,
+    reader: PdfReader,
+    chunks_dir: Path,
+    images_dir: Path,
+    plan: dict[str, Any],
+    *,
+    force: bool,
+    max_pages: int,
+    max_bytes: int,
+    download_timeout: float,
+    max_asset_bytes: int,
+    slug: str,
+) -> dict[str, Any]:
+    """Run GLM only for validated Firecrawl fallback source pages."""
+    fallback_pages = plan.get("fallback_pages")
+    if not isinstance(fallback_pages, list):
+        raise ValueError("invalid Firecrawl normalization plan")
+    chunks = make_fallback_chunks(reader, chunks_dir, fallback_pages, max_pages, max_bytes)
+    layouts: dict[int, list[dict[str, Any]]] = {}
+    markdown: dict[int, str] = {}
+    assets: list[dict[str, Any]] = []
+    records: list[dict[str, Any]] = []
+    for chunk in chunks:
+        source_pages = chunk["source_pages"]
+        chunk_pdf = chunk["pdf"]
+        out_json = chunks_dir.parent / (
+            f"fallback-chunk-{chunk['chunk_index']:03d}-pages-{chunk['start_page']:04d}-{chunk['end_page']:04d}.json"
+        )
+        api_called = False
+        if force or not valid_ocr_result(out_json):
+            out_json.unlink(missing_ok=True)
+            proc = run_glm_cli(cli, chunk_pdf, out_json)
+            api_called = True
+            if proc.returncode != 0 or not valid_ocr_result(out_json):
+                raise RuntimeError(f"GLM fallback failed for source pages {source_pages}")
+        data = load_json(out_json)
+        map_fallback_response_pages(data, source_pages)
+        urls = collect_image_urls(data)
+        url_map, downloaded, asset_failures = download_assets(
+            urls, images_dir, download_timeout, max_asset_bytes
+        )
+        if asset_failures:
+            raise ValueError(f"GLM fallback crop-image download failed for source pages {source_pages}: {asset_failures}")
+        normalized = normalize_image_refs(data, url_map)
+        mapped = map_fallback_response_pages(normalized, source_pages)
+        require_fallback_image_assets(plan, mapped, images_dir)
+        for source_page, regions in mapped.items():
+            if source_page in layouts:
+                raise ValueError(f"GLM fallback returned duplicate source page {source_page}")
+            layouts[source_page] = regions
+            markdown[source_page] = fallback_page_markdown(regions)
+        write_json(out_json, normalized)
+        if api_called:
+            tokens_in, tokens_out, model = ocr_usage(data)
+            record_cost(
+                wiki,
+                slug,
+                "1",
+                "glm-ocr-api",
+                model,
+                tokens_in=tokens_in,
+                tokens_out=tokens_out,
+                pages=len(source_pages),
+            )
+        assets.extend(downloaded)
+        records.append(
+            {
+                "chunk_index": chunk["chunk_index"],
+                "start_page": chunk["start_page"],
+                "end_page": chunk["end_page"],
+                "source_pages": source_pages,
+                "local_to_source_pages": [
+                    {"local_page": local_page, "source_page": source_page}
+                    for local_page, source_page in enumerate(source_pages, start=1)
+                ],
+                "pdf": rel(chunk_pdf, wiki),
+                "json": rel(out_json, wiki),
+                "ok": True,
+                "api_called": api_called,
+                "layout_pages": len(mapped),
+                "crop_assets": len(downloaded),
+            }
+        )
+    if set(layouts) != set(fallback_pages):
+        raise ValueError("GLM fallback response pages do not exactly match the Firecrawl plan")
+    return {
+        "chunks": records,
+        "layouts": layouts,
+        "markdown": markdown,
+        "layout_details": merge_firecrawl_layout_details(plan, layouts),
+        "book_markdown": merge_firecrawl_book_markdown(plan, markdown),
+        "assets": assets,
+    }
+
+
 def run_glm_cli(cli: Path, pdf: Path, out: Path) -> subprocess.CompletedProcess[str]:
     cmd = [
         sys.executable,
@@ -399,9 +762,18 @@ def run_fidelity_reconstructor(
 
 
 def parse_args() -> argparse.Namespace:
-    ap = pipeline_parser("Run Domain Library Phase 1 + 1.5 through API GLM-OCR hard gates", default=DEFAULT_WIKI)
+    ap = pipeline_parser(
+        "Run Domain Library Phase 1 + 1.5 through the local parser with page-scoped GLM fallback",
+        default=DEFAULT_WIKI,
+    )
     ap.add_argument("--slug", required=True)
     ap.add_argument("--pdf", required=True, help="Source PDF path")
+    ap.add_argument(
+        "--parser",
+        choices=(PDF_INSPECTOR_PARSER, GLM_OCR_PARSER),
+        default=PDF_INSPECTOR_PARSER,
+        help="PDF parser (default: %(default)s); glm-ocr keeps legacy whole-document OCR",
+    )
     ap.add_argument("--glm-cli", default=str(DEFAULT_GLM_CLI))
     ap.add_argument("--title", default="")
     ap.add_argument("--author", default="")
@@ -422,9 +794,8 @@ def main() -> None:
     cli = Path(args.glm_cli).expanduser().resolve()
     if not pdf.exists():
         raise SystemExit(f"source PDF not found: {pdf}")
-    if not cli.exists():
+    if args.parser == GLM_OCR_PARSER and not cli.exists():
         raise SystemExit(f"GLM-OCR CLI not found: {cli}")
-
     raw_root = wiki / "raw" / "papers" / slug
     glm_root = raw_root / "glmocr_output"
     chunks_dir = glm_root / "pdf_chunks"
@@ -454,24 +825,130 @@ def main() -> None:
     reader = PdfReader(str(pdf))
     page_count = len(reader.pages)
     write_json(manifest, {"slug": slug, "archived_pdf": rel(archived_pdf, wiki), "sha256": source_hash, "bytes": source_bytes, "page_count": page_count})
-    chunks = make_chunks(reader, chunks_dir, args.max_pages, args.max_bytes)
-    print(f"PDF pages: {page_count}; chunks: {len(chunks)}", flush=True)
-
     chunk_records: list[dict[str, Any]] = []
     failures: list[dict[str, Any]] = []
     all_assets: list[dict[str, Any]] = []
     all_text: list[str] = []
     all_pages: list[list[dict[str, Any]]] = []
+    combined_metadata: dict[str, Any] = {}
+    parse_quality_path: Path | None = None
 
-    for chunk_idx, start_page, end_page, chunk_pdf in chunks:
-        api_called = False
-        out_json = glm_root / f"chunk-{chunk_idx:03d}-pages-{start_page:04d}-{end_page:04d}.json"
-        if args.force or not valid_ocr_result(out_json):
-            if out_json.exists():
-                out_json.unlink()
-            proc = run_glm_cli(cli, chunk_pdf, out_json)
-            api_called = True
-            if proc.returncode != 0 or not valid_ocr_result(out_json):
+    if args.parser == PDF_INSPECTOR_PARSER:
+        combined_metadata = {
+            "engine": PDF_INSPECTOR_PARSER,
+            "fallback_engine": "glm-ocr-api",
+            "parser": {
+                "name": "firecrawl-pdf-inspector-rust",
+                "scan_strategy": "full",
+                "page_number_base": 1,
+                "image_detection": "invoked-xobjects-recursive",
+            },
+        }
+        try:
+            from domain_library.pipeline.firecrawl_pdf_inspector import inspect_pdf
+
+            plan = plan_firecrawl_normalization(inspect_pdf(archived_pdf))
+            parse_quality = plan["parse_quality"]
+            if parse_quality["page_count"] != page_count:
+                raise ValueError("pdf-inspector page count disagrees with source PDF")
+            fallback: dict[str, Any] = {
+                "chunks": [],
+                "layouts": {},
+                "markdown": {},
+                "assets": [],
+            }
+            if plan["fallback_pages"]:
+                if not cli.exists():
+                    raise FileNotFoundError(f"GLM-OCR CLI not found: {cli}")
+                fallback = run_firecrawl_fallback_glm(
+                    cli,
+                    wiki,
+                    reader,
+                    chunks_dir,
+                    images_dir,
+                    plan,
+                    force=args.force,
+                    max_pages=args.max_pages,
+                    max_bytes=args.max_bytes,
+                    download_timeout=args.download_timeout,
+                    max_asset_bytes=args.max_asset_bytes,
+                    slug=slug,
+                )
+            else:
+                fallback["layout_details"] = merge_firecrawl_layout_details(plan, {})
+                fallback["book_markdown"] = merge_firecrawl_book_markdown(plan, {})
+            for page in plan["pages"]:
+                page_number = page["page"]
+                if page["status"] == "fallback":
+                    page["markdown_chars"] = len(fallback["markdown"][page_number])
+                    page["local_assets"] = sorted(
+                        {
+                            region["image_path"]
+                            for region in fallback["layouts"][page_number]
+                            if isinstance(region.get("image_path"), str)
+                            and region["image_path"].startswith("imgs/")
+                        }
+                    )
+            parse_quality_path = gates_dir / "phase-1-parse-quality.json"
+            write_json(parse_quality_path, parse_quality)
+            combined_metadata.update(
+                {
+                    "source_revision": parse_quality["source_revision"],
+                    "pages": plan["pages"],
+                    "parse_quality": parse_quality,
+                    "parser": {**combined_metadata["parser"], "pages_sampled": parse_quality["pages_sampled"]},
+                }
+            )
+            chunk_records = fallback["chunks"]
+            all_assets = fallback["assets"]
+            all_text = [fallback["book_markdown"]]
+            all_pages = fallback["layout_details"]
+            print(f"PDF pages: {page_count}; GLM fallback pages: {len(plan['fallback_pages'])}", flush=True)
+        except Exception as exc:
+            failures.append({"parser": args.parser, "reason": str(exc)})
+    else:
+        chunks = make_chunks(reader, chunks_dir, args.max_pages, args.max_bytes)
+        print(f"PDF pages: {page_count}; chunks: {len(chunks)}", flush=True)
+        for chunk_idx, start_page, end_page, chunk_pdf in chunks:
+            api_called = False
+            out_json = glm_root / f"chunk-{chunk_idx:03d}-pages-{start_page:04d}-{end_page:04d}.json"
+            if args.force or not valid_ocr_result(out_json):
+                if out_json.exists():
+                    out_json.unlink()
+                proc = run_glm_cli(cli, chunk_pdf, out_json)
+                api_called = True
+                if proc.returncode != 0 or not valid_ocr_result(out_json):
+                    failures.append(
+                        {
+                            "chunk_index": chunk_idx,
+                            "start_page": start_page,
+                            "end_page": end_page,
+                            "pdf": str(chunk_pdf),
+                            "json": str(out_json),
+                            "exit_code": proc.returncode,
+                            "reason": "GLM-OCR failed or produced invalid JSON",
+                        }
+                    )
+                    break
+            else:
+                print(f"OCR skip valid {out_json}", flush=True)
+
+            data = load_json(out_json)
+            if api_called:
+                tokens_in, tokens_out, model = ocr_usage(data)
+                record_cost(
+                    wiki,
+                    slug,
+                    "1",
+                    "glm-ocr-api",
+                    model,
+                    tokens_in=tokens_in,
+                    tokens_out=tokens_out,
+                    pages=end_page - start_page + 1,
+                )
+            urls = collect_image_urls(data)
+            url_map, assets, asset_failures = download_assets(urls, images_dir, args.download_timeout, args.max_asset_bytes)
+            if asset_failures:
                 failures.append(
                     {
                         "chunk_index": chunk_idx,
@@ -479,69 +956,38 @@ def main() -> None:
                         "end_page": end_page,
                         "pdf": str(chunk_pdf),
                         "json": str(out_json),
-                        "exit_code": proc.returncode,
-                        "reason": "GLM-OCR failed or produced invalid JSON",
+                        "reason": "crop-image download failed",
+                        "asset_failures": asset_failures,
                     }
                 )
                 break
-        else:
-            print(f"OCR skip valid {out_json}", flush=True)
-
-        data = load_json(out_json)
-        if api_called:
-            tokens_in, tokens_out, model = ocr_usage(data)
-            record_cost(
-                wiki,
-                slug,
-                "1",
-                "glm-ocr-api",
-                model,
-                tokens_in=tokens_in,
-                tokens_out=tokens_out,
-                pages=end_page - start_page + 1,
-            )
-        urls = collect_image_urls(data)
-        url_map, assets, asset_failures = download_assets(urls, images_dir, args.download_timeout, args.max_asset_bytes)
-        if asset_failures:
-            failures.append(
+            normalized = normalize_image_refs(data, url_map)
+            write_json(out_json, normalized)
+            text = result_text(normalized)
+            pages = layout_pages(normalized)
+            if text.strip():
+                all_text.append(f"\n\n<!-- GLM-OCR chunk {chunk_idx:03d}; pages {start_page}-{end_page} -->\n\n{text}")
+            all_pages.extend(pages)
+            all_assets.extend(assets)
+            chunk_records.append(
                 {
                     "chunk_index": chunk_idx,
                     "start_page": start_page,
                     "end_page": end_page,
-                    "pdf": str(chunk_pdf),
-                    "json": str(out_json),
-                    "reason": "crop-image download failed",
-                    "asset_failures": asset_failures,
+                    "pdf": rel(chunk_pdf, wiki),
+                    "json": rel(out_json, wiki),
+                    "ok": True,
+                    "text_chars": len(text),
+                    "layout_pages": len(pages),
+                    "crop_assets": len(assets),
                 }
             )
-            break
-        normalized = normalize_image_refs(data, url_map)
-        write_json(out_json, normalized)
-        text = result_text(normalized)
-        pages = layout_pages(normalized)
-        if text.strip():
-            all_text.append(f"\n\n<!-- GLM-OCR chunk {chunk_idx:03d}; pages {start_page}-{end_page} -->\n\n{text}")
-        all_pages.extend(pages)
-        all_assets.extend(assets)
-        chunk_records.append(
-            {
-                "chunk_index": chunk_idx,
-                "start_page": start_page,
-                "end_page": end_page,
-                "pdf": rel(chunk_pdf, wiki),
-                "json": rel(out_json, wiki),
-                "ok": True,
-                "text_chars": len(text),
-                "layout_pages": len(pages),
-                "crop_assets": len(assets),
-            }
-        )
 
     combined_path = glm_root / "combined.json"
     book_md = glm_root / "book.md"
     combined = {
         "ok": not failures,
-        "engine": "glm-ocr-api",
+        **({"engine": "glm-ocr-api"} | combined_metadata),
         "phase": "1",
         "slug": slug,
         "title": args.title,
@@ -573,6 +1019,7 @@ def main() -> None:
                 "source_pdf": rel(archived_pdf, wiki),
                 "source_sha256": source_hash,
                 "combined_json": rel(combined_path, wiki),
+                "parser": args.parser,
                 "failures": failures,
             },
         )
@@ -598,6 +1045,15 @@ def main() -> None:
             "crop_assets": len(all_assets),
             "max_pages": args.max_pages,
             "max_bytes": args.max_bytes,
+            "parser": args.parser,
+            **(
+                {
+                    "parse_quality": rel(parse_quality_path, wiki),
+                    "source_revision": combined["source_revision"],
+                }
+                if parse_quality_path is not None
+                else {}
+            ),
         },
     )
     gates["1"] = rel(phase1_gate, wiki)

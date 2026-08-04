@@ -5,7 +5,7 @@
 | Phase | Pass condition | Fail action |
 |---|---|---|
 | 0 | Required agent skills and files loaded; `.gitignore` safe | HALT and report missing item |
-| 1 | `_meta/extractions/<slug>/gates/phase-1.json` status `PASS`; API OCR JSON is valid; all GLM crop/image URLs are local files under `glmocr_output/imgs/` | HALT; do not fallback to MinerU/self-hosted automatically; rerun generic Phase 1 runner |
+| 1 | `_meta/extractions/<slug>/gates/phase-1.json` status `PASS`; default Firecrawl sidecar JSON has the pinned `pdf-inspector`/`lopdf` revisions, `full` strategy, complete page records, and full-scan count; `phase-1-parse-quality.json` is `PASS`; normalized page provenance is complete; selected GLM fallback chunks map their locally numbered pages exactly to original source pages and all crop/image URLs are local under `glmocr_output/imgs/` | HALT on encrypted-PDF preflight, sidecar/provenance/schema/full-scan failure, incomplete page records, fallback-map mismatch, or missing local asset; do not broaden the fallback or substitute a provider |
 | 1.5 | Resolver returns valid API JSON/images; `book_fidelity.md`; fidelity ≥95%; zero missing local images; `_meta/extractions/<slug>/gates/phase-1.5.json` status `PASS` | Fix OCR/output mapping or assets; rerun reconstruction; do not split chapters |
 | 2.1 | `_meta/extractions/<slug>/gates/phase-2.1.json` status `PASS`; boundaries detected from `book_fidelity.md`; manual TOC boundaries captured in `chapter-boundaries.json` when needed; fallback chunking fails closed | Create/fix `chapter-boundaries.json`; do not split semantic chapters as fixed chunks |
 | 2.2 | `_meta/extractions/<slug>/gates/phase-2.2.json` status `PASS`; `chapters/*.md` and canonical `manifest.json` exist; unit count matches manifest; no duplicate `extraction_units.py` unit IDs; no overwrite without `--force` | Fix chapter splitter/manifest/unit filenames before block annotation |
@@ -35,7 +35,9 @@ Phase 5 renders a `⚠` marker for INFERRED claims.
 ## Cost and token ledger
 
 `cost-ledger.jsonl` under the extraction root is append-only provider usage
-data. Phase 1 records GLM-OCR `usage` tokens when returned, otherwise a
+data. Phase 1 records GLM-OCR `usage` tokens only for inspection-selected
+fallback pages or the explicit `glm-ocr` override; otherwise there is no remote
+OCR usage entry. A response without token metadata records a
 `page_count_proxy`; Phase 3.3 records optional task `tokens_in` and
 `tokens_out` from dispatch results. The post audit aggregates raw token totals
 and `by_phase` data in its `cost` field. USD conversion is out of scope.

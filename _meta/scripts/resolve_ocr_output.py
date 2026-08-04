@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Resolve API GLM-OCR output for the Domain Library pipeline.
+"""Resolve normalized OCR output for the Domain Library pipeline.
 
-This script is intentionally API-only. It normalizes the API OCR output tuple
-used by Phase 1.5 and Phase 2.4:
+This script preserves the legacy normalized OCR output tuple used by Phase 1.5
+and Phase 2.4:
 
   engine, json_path, markdown_path, images_dir
 
-Supported API layouts include:
+The legacy glmocr_output directory remains the compatibility location for:
   raw/papers/<slug>/glmocr_output/combined.json + book.md
   raw/papers/<slug>/glmocr_output/<run>/<run>.json + <run>.md + imgs/
   raw/papers/<slug>/glmocr_output/<slug>/<slug>.json + <slug>.md + imgs/
@@ -114,6 +114,24 @@ def _valid_ocr_json(path: Path) -> bool:
         return True
     return bool(_layout_pages(data))
 
+def _output_engine(path: Path) -> str:
+    """Return normalized engine provenance, preserving legacy GLM artifacts."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return "glm-ocr-api"
+    if not isinstance(data, dict):
+        return "glm-ocr-api"
+    candidates = [data, data.get("result")]
+    for candidate in candidates:
+        if isinstance(candidate, dict):
+            engine = candidate.get("engine")
+            if isinstance(engine, str) and engine.strip():
+                return engine
+    return "glm-ocr-api"
+
+
+
 
 
 def _score_json(path: Path, slug: str) -> int:
@@ -162,7 +180,7 @@ def _images_dir(json_path: Path) -> Path | None:
     for p in candidates:
         if p.is_dir():
             return p
-    # API batch outputs sometimes place combined.json at glmocr_output/ while
+    # Batch outputs sometimes place combined.json at glmocr_output/ while
     # assets live under one or more run subdirectories. Prefer the first
     # non-empty descendant imgs/images directory rather than failing the gate.
     root = json_path.parent
@@ -185,18 +203,18 @@ def resolve(slug: str, wiki: Path = DEFAULT_WIKI) -> dict[str, Any]:
         jsons.extend(p for p in root.rglob("*.json") if p.name.lower() not in DEPRECATED_NAMES)
 
     if not jsons:
-        raise FileNotFoundError(f"no API GLM-OCR JSON found under {raw_root}")
+        raise FileNotFoundError(f"no normalized OCR JSON found under {raw_root}")
 
     ranked = sorted(jsons, key=lambda p: (_score_json(p, slug), -len(p.parts)), reverse=True)
     json_path = ranked[0]
     if _score_json(json_path, slug) < 0:
-        raise FileNotFoundError(f"no valid API GLM-OCR JSON found under {raw_root}")
+        raise FileNotFoundError(f"no valid normalized OCR JSON found under {raw_root}")
     md_path = _sibling_markdown(json_path, slug)
     img_dir = _images_dir(json_path)
     has_image_refs = _json_has_image_refs(json_path)
 
     result = {
-        "engine": "glm-ocr-api",
+        "engine": _output_engine(json_path),
         "slug": slug,
         "wiki": str(wiki),
         "json_path": str(json_path),
@@ -216,7 +234,7 @@ def resolve(slug: str, wiki: Path = DEFAULT_WIKI) -> dict[str, Any]:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Resolve API GLM-OCR output tuple")
+    ap = argparse.ArgumentParser(description="Resolve normalized OCR output tuple")
     ap.add_argument("--slug", required=True)
     ap.add_argument("--wiki", default=str(DEFAULT_WIKI))
     ap.add_argument("--json", action="store_true", help="emit JSON")
