@@ -10,7 +10,7 @@ tests/library_pipeline_test_suite.py
 
 | Test                                                         | Protects against                                                                                                                                                                                           |
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test_resolver_api_layout`                                   | Phase 1.5/2.4 OCR path drift                                                                                                                                                                               |
+| `test_resolver_api_layout`                                   | legacy GLM and hybrid Firecrawl/GLM normalized artifacts resolve to the compatible Phase 1.5/2.4 paths |
 | `test_resolver_detects_remote_crop_urls`                     | Phase 1 image-asset fail-open from GLM crop URLs stored in `content`                                                                                                                                       |
 | `test_fidelity_requires_local_images`                        | Phase 1.5 false pass when image regions lack local files                                                                                                                                                   |
 | `test_websec_rejects_unsafe_urls_redirects_and_oversized_responses` | URL ingest accepts only HTTP(S), revalidates redirects, and aborts oversized responses |
@@ -90,7 +90,12 @@ tests/library_pipeline_test_suite.py
 | `test_cost_ledger_append_and_audit_summary`                  | provider token/page usage appends to the ledger and aggregates into audit totals                                                                                                                           |
 | `test_slug_traversal_rejected_before_filesystem_write`       | untrusted slugs cannot escape the library root                                                                                                                                                               |
 | `test_source_hash_collision_rejected`                        | one slug cannot silently switch to a different source PDF                                                                                                                                                    |
-| `test_phase1_chunk_and_resume_behavior`                      | Phase 1 chunks oversized PDFs and resumes only from valid successful chunk JSON                                                                                                                              |
+| `test_phase1_chunk_and_resume_behavior`                      | native default needs no GLM invocation; explicit GLM override preserves legacy whole-document chunks; noncontiguous page-scoped fallback maps exact responses and rejects mismatches or missing local image assets |
+| `test_firecrawl_sidecar_normalizes_ordered_pages_and_preserves_glm_regions` | Firecrawl full-scan pages retain source order, native provenance, exact fallback routing, and unmodified GLM regions |
+| `test_firecrawl_hybrid_runner_keeps_native_pages_and_falls_back_by_original_page` | Phase 1 runner calls local fake GLM only for the flagged original page, preserving native page content and merged source order |
+| `test_firecrawl_sidecar_rejects_invalid_contracts_and_keeps_glm_normalization` | mismatched revisions/strategy/full-scan count and incomplete, duplicate, or out-of-range sidecar page records fail closed |
+| `test_firecrawl_missing_glm_key_fails_only_for_selected_fallback_pages` | native-only Firecrawl intake needs no GLM key; a selected fallback fails Phase 1 when its local GLM invocation has none |
+| `committed_calibration_corpus_preserves_expected_page_routing` | locked Rust-sidecar calibration fixtures: native text, table, multi-column, damaged/garbled, image-only, mixed text/figure, and inline-image pages retain their expected full-scan routing evidence |
 | `test_atomic_json_write_leaves_no_partial_file`              | machine state/report JSON is replaced atomically                                                                                                                                                             |
 | `test_ocr_download_retries_and_bounds_bytes`                 | OCR asset downloads retry transient failures and enforce the byte ceiling                                                                                                                                   |
 | `test_alternate_three_lane_domain_configuration`            | lane configuration is loaded from `domain.json` rather than fixed to the shipped five-lane example                                                                                                          |
@@ -102,6 +107,7 @@ tests/library_pipeline_test_suite.py
 cd /path/to/build-your-own-domain-library
 python3 -m py_compile _meta/scripts/*.py
 python -m tests.library_pipeline_test_suite
+(cd tools/pdf-inspector-router && cargo test --locked)
 ```
 
 ## Required before final completion on real ingest
