@@ -1,0 +1,9 @@
+[package]
+name = "pdf-inspector-router"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+pdf-inspector = { git = "https://github.com/firecrawl/pdf-inspector", rev = "20f24d1f8d4ade4f76224ef7c930c83f4423390a" }
+lopdf = { git = "https://github.com/J-F-Liu/lopdf", rev = "7a05512d831415b1f2b1ce522391d6beab8a1284" }
