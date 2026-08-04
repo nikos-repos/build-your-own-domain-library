@@ -15,6 +15,12 @@ from domain_library.paths import default_wiki
 from domain_library.pipeline.common import gate_path, load_domain_config, load_state, read_json, validate_slug, write_gate, write_state
 
 PHASE_ORDER = ("1", "1.5", "2.1", "2.2", "2.3", "2.4", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "4", "5", "post")
+
+PDF_INSPECTOR_PARSER = "firecrawl-pdf-inspector"
+GLM_OCR_PARSER = "glm-ocr"
+PDF_INSPECTOR_REVISION = "20f24d1f8d4ade4f76224ef7c930c83f4423390a"
+LOPDF_REVISION = "7a05512d831415b1f2b1ce522391d6beab8a1284"
+PDF_INSPECTOR_SCAN_STRATEGY = "full"
 RUNNERS = (
     "block_annotator",
     "blockid_validator",
@@ -78,6 +84,44 @@ def env_value(name: str) -> str:
 def supported_python(version: tuple[int, int] = sys.version_info[:2]) -> bool:
     return version >= (3, 12)
 
+def pdf_inspector_router_binary(root: Path) -> Path:
+    name = "pdf-inspector-router.exe" if os.name == "nt" else "pdf-inspector-router"
+    return root / "tools" / "pdf-inspector-router" / "target" / "release" / name
+
+
+def pdf_inspector_router_check(root: Path) -> tuple[bool, str]:
+    binary = pdf_inspector_router_binary(root)
+    if not binary.is_file():
+        return False, f"missing {binary.relative_to(root)}; build with cargo build --locked --release in tools/pdf-inspector-router"
+    try:
+        result = subprocess.run(
+            [str(binary), "--version", "--json"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except OSError as exc:
+        return False, f"cannot run {binary.relative_to(root)}: {exc}"
+    if result.returncode:
+        detail = (result.stderr or result.stdout).strip()
+        return False, f"version command failed ({result.returncode}): {detail}"
+    try:
+        provenance = json.loads(result.stdout)
+    except json.JSONDecodeError as exc:
+        return False, f"version command emitted invalid JSON: {exc.msg}"
+    expected = {
+        "pdf_inspector_revision": PDF_INSPECTOR_REVISION,
+        "lopdf_revision": LOPDF_REVISION,
+        "scan_strategy": PDF_INSPECTOR_SCAN_STRATEGY,
+    }
+    if not isinstance(provenance, dict):
+        return False, "version command emitted a non-object JSON value"
+    mismatches = [key for key, value in expected.items() if provenance.get(key) != value]
+    if mismatches:
+        return False, f"version metadata mismatch: {', '.join(mismatches)}"
+    return True, "full scan"
+
 
 def doctor(args: argparse.Namespace) -> int:
     root = checkout()
@@ -112,6 +156,11 @@ def doctor(args: argparse.Namespace) -> int:
     checks.append(("required files", all(path.exists() for path in required), "present"))
     ignored = subprocess.run(["git", "check-ignore", "--quiet", ".env"], cwd=root).returncode == 0
     checks.append((".env ignored by Git", ignored, "yes" if ignored else "no"))
+    if args.parser == PDF_INSPECTOR_PARSER:
+        checks.append(("PDF inspector sidecar", *pdf_inspector_router_check(root)))
+    # Both parsers reach GLM: glm-ocr sends every page, and the hybrid default
+    # sends whatever pages local inspection cannot parse cleanly. Check the key
+    # at preflight either way so a run cannot fail partway through Phase 1.
     if not args.no_secrets:
         key = env_value("ZHIPU_API_KEY")
         checks.append(("ZHIPU_API_KEY", bool(key and key != "replace_me"), "configured" if key and key != "replace_me" else "missing/placeholder"))
@@ -123,7 +172,7 @@ def doctor(args: argparse.Namespace) -> int:
 def start(args: argparse.Namespace) -> int:
     slug = validate_slug(args.slug)
     scripts = checkout() / "_meta" / "scripts"
-    command = [str(scripts / "library_phase1_ocr.py"), "--slug", slug, "--pdf", args.pdf]
+    command = [str(scripts / "library_phase1_ocr.py"), "--slug", slug, "--pdf", args.pdf, "--parser", args.parser]
     for flag in ("title", "author"):
         value = getattr(args, flag)
         if value:
@@ -186,11 +235,18 @@ def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="command", required=True)
     p = sub.add_parser("doctor")
+    p.add_argument("--parser", choices=(PDF_INSPECTOR_PARSER, GLM_OCR_PARSER), default=PDF_INSPECTOR_PARSER)
     p.add_argument("--no-secrets", action="store_true", help="CI mode: do not require an OCR key")
     p.set_defaults(func=doctor)
-    p = sub.add_parser("start")
+    p = sub.add_parser("start", help="run parser-aware Phase 1 PDF intake")
     p.add_argument("--pdf", required=True)
     p.add_argument("--slug", required=True)
+    p.add_argument(
+        "--parser",
+        choices=(PDF_INSPECTOR_PARSER, GLM_OCR_PARSER),
+        default=PDF_INSPECTOR_PARSER,
+        help="PDF parser (default: %(default)s = local parse with automatic GLM-OCR fallback for pages it cannot parse cleanly); glm-ocr sends every page to OCR",
+    )
     p.add_argument("--title", default="")
     p.add_argument("--author", default="")
     p.set_defaults(func=start)
