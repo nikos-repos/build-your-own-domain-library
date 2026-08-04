@@ -13,7 +13,7 @@ PDF_INSPECTOR_REVISION = "20f24d1f8d4ade4f76224ef7c930c83f4423390a"
 LOPDF_REVISION = "7a05512d831415b1f2b1ce522391d6beab8a1284"
 SCHEMA_VERSION = 1
 MAX_SIDECAR_JSON_BYTES = 64 * 1024 * 1024
-DEFAULT_ROUTER_BINARY = repository_root(Path(__file__)) / "tools" / "pdf-inspector-router" / "target" / "release" / "pdf-inspector-router"
+DEFAULT_ROUTER_BINARY = repository_root(Path(__file__)) / "_meta" / "pdf-inspector-router" / "target" / "release" / "pdf-inspector-router"
 _ROUTING_CAUSES = ("full_scan_detection", "page_quality", "image_xobject")
 
 

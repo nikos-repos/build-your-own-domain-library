@@ -1057,7 +1057,7 @@ def test_phase31_classifier_regression(tmp: Path) -> None:
 
 def test_public_layout_entrypoints_resolve(tmp: Path) -> None:
     root = default_wiki()
-    sidecar = root / "tools" / "pdf-inspector-router" / "target" / "release" / ("pdf-inspector-router.exe" if os.name == "nt" else "pdf-inspector-router")
+    sidecar = root / "_meta" / "pdf-inspector-router" / "target" / "release" / ("pdf-inspector-router.exe" if os.name == "nt" else "pdf-inspector-router")
     version = run([str(sidecar), "--version", "--json"], cwd=root)
     assert version.returncode == 0, version.stderr + version.stdout
     provenance = json.loads(version.stdout)

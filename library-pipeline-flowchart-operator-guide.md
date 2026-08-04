@@ -37,7 +37,7 @@ calculated.
 Build the pinned local sidecar before default PDF intake:
 
 ```bash
-(cd tools/pdf-inspector-router && cargo build --locked --release)
+(cd _meta/pdf-inspector-router && cargo build --locked --release)
 domain-library doctor
 ```
 

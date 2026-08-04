@@ -30,7 +30,7 @@ python3 -m venv .venv  # Python 3.12+
 pip install -r requirements.lock
 pip install --no-deps .
 cp .env.example .env
-(cd tools/pdf-inspector-router && cargo build --locked --release)
+(cd _meta/pdf-inspector-router && cargo build --locked --release)
 domain-library doctor
 python -m tests.library_pipeline_test_suite
 bash _meta/scripts/docs_drift_check.sh .

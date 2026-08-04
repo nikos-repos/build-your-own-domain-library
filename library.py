@@ -86,13 +86,13 @@ def supported_python(version: tuple[int, int] = sys.version_info[:2]) -> bool:
 
 def pdf_inspector_router_binary(root: Path) -> Path:
     name = "pdf-inspector-router.exe" if os.name == "nt" else "pdf-inspector-router"
-    return root / "tools" / "pdf-inspector-router" / "target" / "release" / name
+    return root / "_meta" / "pdf-inspector-router" / "target" / "release" / name
 
 
 def pdf_inspector_router_check(root: Path) -> tuple[bool, str]:
     binary = pdf_inspector_router_binary(root)
     if not binary.is_file():
-        return False, f"missing {binary.relative_to(root)}; build with cargo build --locked --release in tools/pdf-inspector-router"
+        return False, f"missing {binary.relative_to(root)}; build with cargo build --locked --release in _meta/pdf-inspector-router"
     try:
         result = subprocess.run(
             [str(binary), "--version", "--json"],

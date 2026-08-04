@@ -15,7 +15,7 @@ __pycache__/
 htmlcov/
 
 # Rust PDF inspector build output
-tools/pdf-inspector-router/target/
+_meta/pdf-inspector-router/target/
 
 # Virtual environments
 .venv/

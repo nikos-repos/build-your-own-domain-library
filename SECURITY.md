@@ -21,7 +21,7 @@ of the default hybrid parser is pinned to Firecrawl `pdf-inspector`
 `20f24d1f8d4ade4f76224ef7c930c83f4423390a`, `lopdf`
 `7a05512d831415b1f2b1ce522391d6beab8a1284`, and the committed Cargo lockfile.
 Build it with `cargo build --locked --release` in
-`tools/pdf-inspector-router`; `domain-library doctor` checks the binary's
+`_meta/pdf-inspector-router`; `domain-library doctor` checks the binary's
 reported revisions and `full` scan strategy, and verifies `ZHIPU_API_KEY` for
 either parser. Use `doctor --no-secrets` to skip the credential check on a
 machine that is not running ingest.

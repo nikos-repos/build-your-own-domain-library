@@ -35,7 +35,7 @@ unless a runner's documented overwrite policy is intentionally required.
 Build the pinned sidecar once per checkout, then verify the default parser:
 
 ```bash
-(cd tools/pdf-inspector-router && cargo build --locked --release)
+(cd _meta/pdf-inspector-router && cargo build --locked --release)
 domain-library doctor
 ```
 

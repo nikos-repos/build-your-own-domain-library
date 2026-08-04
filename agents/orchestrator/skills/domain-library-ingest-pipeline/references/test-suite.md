@@ -107,7 +107,7 @@ tests/library_pipeline_test_suite.py
 cd /path/to/build-your-own-domain-library
 python3 -m py_compile _meta/scripts/*.py
 python -m tests.library_pipeline_test_suite
-(cd tools/pdf-inspector-router && cargo test --locked)
+(cd _meta/pdf-inspector-router && cargo test --locked)
 ```
 
 ## Required before final completion on real ingest
