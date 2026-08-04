@@ -1,6 +1,12 @@
 # GLM-Doc-Parser Output Schema
 
-This document describes the output format returned by the GLM-OCR API cli tool.
+This is the GLM-OCR API response schema. In Domain Library it describes only
+GLM fallback-page responses from the hybrid default (or the explicit
+`--parser glm-ocr` all-page flow),
+not the default local Firecrawl inspection output. A fallback response is
+accepted only when every locally numbered response page maps one-to-one, in
+order, to the requested original source-page range before it is merged into the
+normalized `glmocr_output/combined.json` artifact.
 
 ## API Response Envelope
 

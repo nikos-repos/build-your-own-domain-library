@@ -74,6 +74,17 @@ domain-library next --slug "$SLUG"
 updates pipeline state. It refuses without `--yes`; use a phase runner's
 documented `--force` only when its overwrite behavior is explicitly intended.
 
+## Phase 1 parser
+
+Before default PDF intake, build the pinned local sidecar with
+`(cd tools/pdf-inspector-router && cargo build --locked --release)`, then run
+`domain-library doctor`. `python3 library.py start --slug "$SLUG" --pdf
+"$PDF_PATH"` defaults to `firecrawl-pdf-inspector`; the doctor verifies the
+sidecar revisions, full scan, and `ZHIPU_API_KEY`. The no-password sidecar rejects encrypted
+PDFs. The default is hybrid — local parse plus automatic GLM fallback — so
+`ZHIPU_API_KEY` is normally required; append `--parser glm-ocr` to send every
+page to OCR instead.
+
 ## Claim grounding outcomes
 
 After Phase 3.4, inspect
@@ -106,7 +117,7 @@ copies aggregate tokens and per-phase totals into its `cost` report field.
 
 | Artifact                                                      | Path                                                            |
 | ------------------------------------------------------------- | --------------------------------------------------------------- |
-| OCR output, combined JSON, images                             | `raw/papers/<slug>/glmocr_output/`                              |
+| Normalized Phase 1 parse output, combined JSON, fallback images | `raw/papers/<slug>/glmocr_output/` (legacy compatibility path) |
 | Reconstructed book                                            | `raw/papers/<slug>/book_fidelity.md`                            |
 | Chapters with block anchors                                   | `raw/papers/<slug>/chapters/*.md` (+ `chapters/images/`)        |
 | Book-level reports (blocks, images, source index, size split) | `raw/papers/<slug>/*.json`                                      |

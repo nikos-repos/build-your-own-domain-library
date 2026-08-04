@@ -2,7 +2,7 @@
 """Prune recreatable OCR bulk for a book (approved: audit T18 / OQ7).
 
 Deletes, per slug:
-- raw/papers/<slug>/glmocr_output/pdf_chunks/   (re-derivable from archive PDF)
+- raw/papers/<slug>/glmocr_output/pdf_chunks/   (re-derivable GLM fallback or legacy-override chunks)
 - raw/papers/<slug>/split-pdfs/                 (legacy splitter output)
 - raw/papers/<slug>/split-pdfs-pypdf/           (legacy splitter output)
 

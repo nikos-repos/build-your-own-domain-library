@@ -64,3 +64,6 @@ comparisons/*
 
 # Maintainer docs are local-only until ready to ship.
 docs/maintainers/
+
+# Branch release notes stay local; they are a review artifact, not shipped docs.
+RELEASE-NOTES-*.md

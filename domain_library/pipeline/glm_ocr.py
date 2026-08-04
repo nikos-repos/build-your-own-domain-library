@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""
-GLM-OCR CLI
+"""GLM-OCR CLI.
 
-Command-line interface for GLM-OCR vision model.
+Command-line interface for the GLM-OCR vision model. In Domain Library this
+direct API serves the fallback half of the default hybrid parser — the pages
+the local Firecrawl inspection selects — and the explicit `--parser glm-ocr`
+all-page override. OCR remains part of the default path; the hybrid split
+exists to limit it to the pages that need it.
 
 Usage:
     python scripts/glm_ocr_cli.py --file-url "URL"

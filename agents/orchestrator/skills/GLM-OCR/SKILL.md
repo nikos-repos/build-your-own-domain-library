@@ -41,13 +41,19 @@ Extract text from images and PDFs using the GLM-OCR layout parsing API.
 | -------- | ---------------------------------- |
 | GitHub   | https://github.com/zai-org/GLM-OCR |
 
-**⛔ MANDATORY RESTRICTIONS - DO NOT VIOLATE ⛔**
+## Domain Library boundary
 
-1. **ONLY use GLM-OCR API** - Execute the script `python scripts/glm_ocr_cli.py`
-2. **NEVER parse documents directly** - Do NOT try to extract text yourself
-3. **NEVER offer alternatives** - Do NOT suggest "I can try to analyze it" or similar
-4. **IF API fails** - Display the error message and STOP immediately
-5. **NO fallback methods** - Do NOT attempt text extraction any other way
+In Domain Library, GLM-OCR is the fallback half of the default hybrid parser,
+scoped to the pages that need it. `library.py start` runs the local Firecrawl
+PDF Inspector sidecar first and invokes this API for the source pages its
+Phase 1 parse-quality gate selects — normally a minority of the document, which
+is what makes the hybrid cheaper and faster than all-page OCR. Use
+`--parser glm-ocr` to send every page to this API instead.
+Do not replace the sidecar, expand a fallback range, or accept a response whose
+locally numbered pages do not map exactly to the requested original pages.
+
+For direct GLM calls, execute `python scripts/glm_ocr_cli.py`, display API
+errors, and do not substitute an undocumented provider.
 
 
 
@@ -69,15 +75,17 @@ python scripts/glm_ocr_cli.py --file /path/to/image.jpg
 python scripts/glm_ocr_cli.py --file-url "URL" --output result.json
 ```
 
-### PDFs over 100 pages / 50MB
+### PDFs over 100 pages / 45 MiB
 
-The GLM-OCR API rejects PDFs over 100 pages and PDFs over 50MB. For long books, split into chunks that satisfy **both** limits: `<=100 pages` and `<50MB` OCR each chunk with `--return-crop-images`, then concatenate `text` and flatten `layout_details` into `combined.json`. Download crop-image URLs immediately into `glmocr_output/imgs/` and rewrite image regions with `image_path: imgs/<file>` before fidelity reconstruction.
+In Domain Library fallback mode, only the source pages selected by the local
+inspection are sent to GLM. Contiguous selected source-page ranges are written
+as chunks of at most `100` pages and `45 MiB`; each chunk is locally numbered
+from `1` and its response must map exactly back to that chunk's original source
+pages. `--parser glm-ocr` retains the same limits for every source page.
 
-Use`pypdf` range writing for resumable chunks; verify `stat().st_size < 50MB` before each API call. If an existing chunk JSON has `ok:false`, do not skip it as completed.
-
-```bash
-python scripts/glm_ocr_cli.py --file book-pages-001-100.pdf --return-crop-images --output part-001-100.json --pretty
-```
+Download crop-image URLs immediately into `glmocr_output/imgs/` and rewrite
+image regions with `image_path: imgs/<file>` before fidelity reconstruction.
+Do not treat an existing `ok:false` chunk JSON as complete.
 
 ## CLI Reference
 

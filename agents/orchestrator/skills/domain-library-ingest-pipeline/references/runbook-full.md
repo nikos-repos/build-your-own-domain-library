@@ -30,37 +30,51 @@ selected phase. It does not delete inputs, reports, chapters, or pages.
 Follow the `next` command; do not hand-edit state/gate JSON or add `--force`
 unless a runner's documented overwrite policy is intentionally required.
 
-## Phase 1 — API GLM-OCR
+## Phase 1 — local Firecrawl inspection, exact GLM fallback
 
-Use the `GLM-OCR` skill API path. Store output under:
-
-```text
-raw/papers/<slug>/glmocr_output/
-```
-
-Canonical preferred files:
-
-```text
-combined.json
-book.md
-imgs/ or images/ when the API returns assets
-```
-
-Each successful OCR API response appends raw usage to
-`_meta/extractions/$SLUG/cost-ledger.jsonl`; a response without usage metadata
-records its page count as `page_count_proxy`.
-
-Canonical command:
+Build the pinned sidecar once per checkout, then verify the default parser:
 
 ```bash
-domain-library run library_phase1_ocr \
+(cd tools/pdf-inspector-router && cargo build --locked --release)
+domain-library doctor
+```
+
+The local executable is locked to Firecrawl `pdf-inspector`
+`20f24d1f8d4ade4f76224ef7c930c83f4423390a` and its Cargo lockfile.
+`doctor` checks `ZHIPU_API_KEY` for either parser, and verifies the sidecar's
+reported `pdf-inspector` revision, `lopdf` revision, and
+literal `full` scan strategy. The sidecar rejects encrypted PDFs during the
+no-password preflight, including empty-password files; do not offer a password
+path.
+
+Canonical default command:
+
+```bash
+python3 library.py start \
   --slug "$SLUG" \
   --pdf "$PDF_PATH" \
   --title "$TITLE" \
   --author "$AUTHOR"
 ```
 
-The runner writes `_meta/extractions/<slug>/gates/phase-1.json` and fails if any GLM crop/image URL is not downloaded and rewritten to a local `image_path`.
+The full local scan creates page-local Markdown and quality evidence. Phase 1
+strictly validates sidecar JSON, revisions, full-scan page evidence, complete
+source-page records, and the parse-quality gate before writing normalized
+output. It invokes GLM only for selected 1-indexed source pages. Consecutive
+selected pages are sent in chunks limited to 100 pages and 45 MiB; each chunk's
+local response page IDs must be `1..N` and map exactly back to its selected
+source pages. GLM crop assets remain locally materialized under the legacy
+`raw/papers/<slug>/glmocr_output/imgs/` location.
+
+`ZHIPU_API_KEY` is required whenever such a fallback exists, which is the
+normal case for scanned or table-heavy books; treat it as a prerequisite of the
+default path. To run GLM over every page instead, append `--parser glm-ocr`;
+that override requires the key and preserves its all-page chunking behavior.
+
+The runner retains `raw/papers/<slug>/glmocr_output/combined.json` and
+`book.md` as normalized compatibility locations. Page engine and source
+provenance, fallback reasons, and the Phase 1 parse-quality evidence must be
+preserved; the legacy directory name does not mean every page used GLM.
 
 ## Phase 1.5 — OCR resolver and fidelity reconstruction
 

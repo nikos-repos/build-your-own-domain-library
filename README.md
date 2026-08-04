@@ -30,11 +30,31 @@ python3 -m venv .venv  # Python 3.12+
 pip install -r requirements.lock
 pip install --no-deps .
 cp .env.example .env
-# Edit .env and replace ZHIPU_API_KEY=replace_me with your key.
+(cd tools/pdf-inspector-router && cargo build --locked --release)
 domain-library doctor
 python -m tests.library_pipeline_test_suite
 bash _meta/scripts/docs_drift_check.sh .
 ```
+
+The default Phase 1 parser is hybrid: the local Firecrawl PDF Inspector Rust
+sidecar parses every page, and the pages it cannot parse cleanly are routed
+automatically to GLM-OCR. The point is to cut OCR spend and speed up ingest by
+paying for OCR only where it is actually needed — not to remove OCR from the
+pipeline. Expect most books to use both halves.
+
+The local half is locked to `pdf-inspector`
+`20f24d1f8d4ade4f76224ef7c930c83f4423390a` and its committed Cargo lockfile;
+`doctor` verifies the built binary's revision, `lopdf` revision, and full-scan
+metadata, and checks `ZHIPU_API_KEY` so a missing credential fails at preflight
+rather than partway through a run. Start a PDF with:
+
+```bash
+python3 library.py start --slug "$SLUG" --pdf "$PDF_PATH"
+```
+
+That one command runs both halves; there is no separate step to enable GLM
+fallback. Use `--parser glm-ocr` to send every page to GLM instead, which is
+the pre-hybrid behavior and costs correspondingly more.
 
 ### URL and article intake
 
@@ -49,7 +69,13 @@ Phase 2.1. Video and transcripts are intentionally unsupported.
 
 Customize `_meta/config/domain.json` for your field. Its `lanes` array defines the specialist prompt contracts and expected outputs. The specialist worker prompt contracts live under `agents/library-workers/` (one folder per lane, referenced by `domain.json`).
 
-The only repository-owned secret is `ZHIPU_API_KEY` in the root `.env`. The OCR client also reads `GLM_OCR_TIMEOUT` there. Agent runtimes choose their own model and authentication; the repository records the actual runtime, model, task ID, and job ID after dispatch.
+`ZHIPU_API_KEY` and `GLM_OCR_TIMEOUT` in the root `.env` cover both halves of
+the default hybrid parser and the `--parser glm-ocr` override. Plan on needing
+the key for normal PDF ingest; a PDF clean enough that the local scan selects
+zero fallback pages is the exception, not the rule. Agent runtimes choose their
+own model and authentication;
+the repository records the actual runtime, model, task ID, and job ID after
+dispatch.
 
 ## Output and proof
 
@@ -57,14 +83,18 @@ Published pages are written under `concepts/`. A license-attributed mini example
 
 The canonical phase workflow is the [ingest skill](agents/orchestrator/skills/domain-library-ingest-pipeline/SKILL.md). Page requirements are in [`_meta/contracts/PAGE_SCHEMA.md`](_meta/contracts/PAGE_SCHEMA.md), and security guidance is in [`SECURITY.md`](SECURITY.md).
 
-Setup is intended to take only a few minutes after Python and an OCR key are available. Full ingestion time and OCR cost will scale with document size.
+Setup is intended to take only a few minutes after Python and Rust are
+available. Under the hybrid default, GLM cost scales with the fallback pages
+the local scan selects rather than with the whole document, which is where the
+savings come from.
 
 ## Cost and token ledger
 
-Each OCR API response and dispatch task that reports tokens appends an immutable
-JSON line to `_meta/extractions/<slug>/cost-ledger.jsonl`. OCR responses without
-token metadata record their page count as a clearly labeled proxy. The final
-audit report includes aggregate input/output tokens and per-phase totals; USD
+GLM responses from hybrid fallback and whole-document runs, plus dispatch tasks that report
+tokens, append immutable JSON lines to
+`_meta/extractions/<slug>/cost-ledger.jsonl`. OCR responses without token
+metadata record their page count as a clearly labeled proxy. The final audit
+report includes aggregate input/output tokens and per-phase totals; USD
 conversion is intentionally not performed.
 
 ## Safe reruns
@@ -107,6 +137,8 @@ the maintainer backlog, not in runtime instructions or release claims.
 
 - Onboarding plugin for popular agent harnesses.
 
-- This pipeline uses GLM-OCR from Z.AI. Support for different OCR providers is coming.
+- PDFs use the hybrid parser by default: the pinned local Firecrawl PDF
+  Inspector sidecar plus automatic GLM-OCR fallback for the pages it cannot
+  parse cleanly. `--parser glm-ocr` still sends every page to OCR.
 
 - Automated specialist agents: Library Auditor and Maintenance roles.

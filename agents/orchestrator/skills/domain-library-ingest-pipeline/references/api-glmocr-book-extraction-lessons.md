@@ -1,17 +1,24 @@
 # API GLM-OCR Book Extraction Lessons
 
-Use this reference when ingesting long Domain Library books with the GLM-OCR API and creating extraction concept pages.
+Use this reference only when a Domain Library Firecrawl inspection selected GLM
+fallback pages or when the operator explicitly chose `--parser glm-ocr`.
+Default Phase 1 parsing is the local Firecrawl sidecar; do not send unselected
+source pages to GLM.
 
 ## Durable lessons
 
-### 1. Split PDFs by both page count and byte size
+### 1. GLM limits apply to hybrid fallback ranges and the all-page override
 
 GLM-OCR enforces both limits:
 
 - `<=100` PDF pages per request
-- PDF file size `<=50MB`; use `45MB` as a safety margin
+- PDF file size `<=50MB`; the Phase 1 runner uses a 45 MiB chunk gate
 
-Do not assume a small source PDF remains small after splitting. Prefer pypdf range writing and verify `stat().st_size < 50MB` before each OCR call.
+Fallback chunks contain only contiguous selected original source pages and
+start local page numbering at `1`; validate that each response maps exactly
+back to those original pages. Do not assume a small source PDF remains small
+after splitting. The runner uses pypdf range writing and validates its bounded
+chunks before each OCR call.
 
 ### 2. Resume logic must reject failed JSON
 
@@ -63,7 +70,7 @@ confidence: 0.5
 last_reinforced: YYYY-MM-DD
 tier: working
 quality: 0.82
-quality_notes: "single-source GLM-OCR extraction; source-grounded with block embeds"
+quality_notes: "source-grounded normalized Phase 1 extraction; page engine provenance preserved"
 scope: shared
 author: orchestrator
 ---
