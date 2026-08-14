@@ -1,26 +1,22 @@
-# Build Your Own Domain Library
+# build your own domain library
 
-[![CI](https://github.com/nikos-repos/build-your-own-domain-library/actions/workflows/ci.yml/badge.svg)](https://github.com/nikos-repos/build-your-own-domain-library/actions/workflows/ci.yml)
+[![ci](https://github.com/nikos-repos/build-your-own-domain-library/actions/workflows/ci.yml/badge.svg)](https://github.com/nikos-repos/build-your-own-domain-library/actions/workflows/ci.yml)
 
-An academic book ingestion and extraction pipeline for building a markdown knowledge base from PDFs. Inspired by the LLM Wiki pattern proposed by Andrej Karpathy, but revamped in a way that **actually works.** This gated pipeline turns a raw source document (such as 900+ page books, and academic research articles) into **source-grounded, rich concept pages**.
+an academic-book ingestion and extraction pipeline that builds a markdown knowledge base from pdfs. it follows the llm wiki pattern proposed by andrej karpathy and turns source documents, including 900+-page books and academic articles, into source-grounded concept pages.
 
-Concept pages are markdown Library pages where every single claim you can see is backed by a click-through embed of the exact source passage.
+each concept page is a markdown library page. every visible claim links to an embed of its exact source passage.
+the reading loop is concept page → chapter context → concept page.
 
-For me, this system makes tackling advanced subjects feel like a treasure hunt:
+## pipeline
 
-Pick a concept that sounds cool → Read the detailed concept page → Navigate back to the full chapter for anything you don't understand → Repeat.
+the workflow runs ocr, reconstructs source material as structured markdown, splits chapters, assigns stable block ids, classifies text blocks, dispatches specialist extraction workers, verifies gathered evidence, scores candidate concepts, waits for human review, and writes schema-compliant pages under [`_meta/contracts/PAGE_SCHEMA.md`](_meta/contracts/PAGE_SCHEMA.md).
 
-## What the pipeline does
+## intended users
 
-This customizable workflow runs OCR, reconstructs raw source material into structured markdown, splits chapters, assigns stable block IDs to each text chunk, classifies text blocks, dispatches specialist extraction workers, verifies gathered evidence, scores candidate concepts, waits for human review, and writes final schema-compliant pages per [`_meta/contracts/PAGE_SCHEMA.md`](_meta/contracts/PAGE_SCHEMA.md).
+- researchers, students, independent scholars, and users new to ai-assisted tools who need evidence-linked knowledge extraction.
+- users whose llm wiki or ai second-brain project did not produce reproducible, evidence-linked results.
 
-## Who this is for
-
-* Researchers, students, independent scholars, or users new to AI-assisted tools desiring a useful system that isn't just hype.
-
-* Anybody who was disappointed when their "LLM-Wiki" or "AI second-brain" project never actually functioned for reproducible evidence-linked knowledge extraction.
-
-## Quickstart
+## quickstart
 
 ```bash
 git clone https://github.com/nikos-repos/build-your-own-domain-library.git
@@ -36,78 +32,71 @@ python -m tests.library_pipeline_test_suite
 bash _meta/scripts/docs_drift_check.sh .
 ```
 
-The default Phase 1 parser is a hybrid set up: the local Firecrawl PDF Inspector Rust sidecar processes every page, and the pages it cannot parse cleanly are routed automatically to GLM-OCR. 
+the default phase 1 parser is hybrid. the local firecrawl pdf inspector rust sidecar processes each page, then routes pages it cannot parse cleanly to glm-ocr. this limits paid ocr to fallback pages; most books use both engines.
 
-This feature cuts OCR spend and speeds up ingest by paying for OCR only where it is actually needed. Expect most books to use both engines.
-
-Start a PDF with:
+start a pdf with:
 
 ```bash
 python3 library.py start --slug "$SLUG" --pdf "$PDF_PATH"
 ```
 
-That command runs both halves, there is no separate step to enable GLM fallback. 
+this command runs both parsers. no separate step enables glm fallback.
 
-Use `--parser glm-ocr` to send every page to GLM instead, which is the pre-hybrid extraction behavior.
+use `--parser glm-ocr` to send every page to glm-ocr instead. this is the pre-hybrid extraction behavior.
 
-### URL and article intake
+### url and article intake
 
-Use `domain-library run library_add URL [--slug "$SLUG"]`. arXiv and `.pdf` URLs download to `raw/dropbox/` and print the exact `start` command. For HTML, first install `pip install -e '.[web]'`; the runner writes `raw/articles/<slug>/article.md`, skips OCR, and starts the normal pipeline at Phase 2.1.
+run `domain-library run library_add URL [--slug "$SLUG"]`. arxiv and `.pdf` urls download to `raw/dropbox/` and print the exact `start` command. for html, first run `pip install -e '.[web]'`. the runner writes `raw/articles/<slug>/article.md`, skips ocr, and starts the normal pipeline at phase 2.1.
 
-### Configuration and secrets
+### configuration and secrets
 
-Customize `_meta/config/domain.json` for your field. Its `lanes` array defines the specialist prompt contracts and expected outputs. The specialist worker prompt contracts live under `agents/library-workers/` (one folder per lane, referenced by `domain.json`).
+customize `_meta/config/domain.json` for the field. its `lanes` array defines specialist prompt contracts and expected outputs. specialist worker prompt contracts live under `agents/library-workers/`, one folder per lane referenced by `domain.json`.
 
-`ZHIPU_API_KEY` and `GLM_OCR_TIMEOUT` in the root `.env` covers both the default hybrid parser and the `--parser glm-ocr` override. Plan on needing the key for normal PDF ingest. A PDF clean enough that the local scan selects zero fallback pages is rare. 
+set `ZHIPU_API_KEY` and `GLM_OCR_TIMEOUT` in the root `.env` for both the default hybrid parser and the `--parser glm-ocr` override. normal pdf ingestion generally needs the key because the local scan rarely selects zero fallback pages.
 
-Agent runtimes choose their own model and authentication per worker. The repository records the actual runtime, model, task ID, and job ID after dispatch.
+agent runtimes select their own model and authentication per worker. the repository records the actual runtime, model, task id, and job id after dispatch.
 
-## Output and proof
+## output and proof
 
-Published pages are written under `concepts/`. A license-attributed mini example result is available in [`examples/demo-library`](examples/demo-library/README.md).
+published pages are written under `concepts/`. a license-attributed example result is available in [`examples/demo-library`](examples/demo-library/README.md).
 
-The canonical phase workflow is the [ingest skill](agents/orchestrator/skills/domain-library-ingest-pipeline/SKILL.md). Page requirements are in [`_meta/contracts/PAGE_SCHEMA.md`](_meta/contracts/PAGE_SCHEMA.md), and security guidance is in [`SECURITY.md`](SECURITY.md).
+the canonical phase workflow is the [ingest skill](agents/orchestrator/skills/domain-library-ingest-pipeline/SKILL.md). page requirements are in [`_meta/contracts/PAGE_SCHEMA.md`](_meta/contracts/PAGE_SCHEMA.md), and security guidance is in [`SECURITY.md`](SECURITY.md).
 
-Setup is intended to take only a few minutes after Python and Rust are available. 
+setup takes a few minutes after python and rust are available. under the hybrid default, glm-ocr cost scales with local-scan fallback pages rather than the full document.
 
-Under the hybrid default, GLM-OCR cost scales with the amount of fallback pages the local scan selects rather than with the whole document.
+## cost and token ledger
 
-## Cost and token ledger
+glm responses from hybrid fallback and whole-document runs, plus dispatch tasks that report tokens, append immutable json lines to `_meta/extractions/<slug>/cost-ledger.jsonl`. ocr responses without token metadata record page count as a clearly labeled proxy. the final audit report includes input and output tokens with per-phase totals.
 
-GLM responses from hybrid fallback and whole-document runs, plus dispatch tasks that report tokens, append immutable JSON lines to `_meta/extractions/<slug>/cost-ledger.jsonl`. OCR responses without token metadata record their page count as a clearly labeled proxy. The final audit report includes input/output tokens and per-phase totals.
+## safe reruns
 
-## Safe reruns
-
-To re-run a phase without deleting source or generated artifacts:
+to re-run a phase without deleting source or generated artifacts:
 
 ```bash
 domain-library rerun --slug "$SLUG" --from 3.3 --yes
 domain-library next --slug "$SLUG"
 ```
 
-`rerun` marks only existing gates at and after the selected phase `STALE`, preserves each old gate under `previous`, and moves state back to that phase. It writes metadata only. For Phase 2, an unchanged `book_fidelity.md` and optional `chapter-boundaries.json` produce `SKIP (unchanged)` instead of rewriting chapter artifacts. Do not use a runner's `--force` unless its documented overwrite behavior is intended.
+`rerun` marks only existing gates at and after the selected phase `STALE`, preserves each old gate under `previous`, and moves state back to that phase. it writes metadata only. for phase 2, an unchanged `book_fidelity.md` and optional `chapter-boundaries.json` produce `SKIP (unchanged)` instead of rewriting chapter artifacts. do not use a runner's `--force` unless its documented overwrite behavior is intended.
 
-## Domain Library specific language
+## domain library terms
 
-* **slug** — set ID of one source book (ex: `davey-2014`). Indexes everything by name.
-* **block ID** — `^<slug>-chNN-NNNN` anchor stamped on every substantive chunk in `raw/papers/<slug>/chapters/*.md`.
-* **unit** — one extraction work parcel (a chapter, or a ≤2000-line part of one).
-* **lane** — one specialist extraction role (definitions, formulas, examples, warnings, empirical context). One agent task per unit × lane.
-* **gate** — machine-written JSON under `_meta/extractions/<slug>/gates/` recording PASS/FAIL for a phase. Every phase writes one; every phase checks its predecessor's.
-* **STALE gate** — a prior gate invalidated by `domain-library rerun`; its old payload remains nested under `previous`, and `domain-library next` gives the phase command to rebuild it.
-* **claim confidence** — `EXTRACTED` is an exact quoted source span, `INFERRED` is a disclosed interpretation marked `⚠` on pages, and `AMBIGUOUS` is retained for Phase 4 human review.
-* **embed** — Obsidian transclusion `![[target#^block-id]]` that renders the source passage inside a concept page.
+- **slug** — the id of one source book, such as `davey-2014`. it indexes all material by name.
+- **block id** — a `^<slug>-chNN-NNNN` anchor on every substantive chunk in `raw/papers/<slug>/chapters/*.md`.
+- **unit** — one extraction work parcel: a chapter or a ≤2000-line chapter segment.
+- **lane** — one specialist extraction role for definitions, formulas, examples, warnings, or empirical context. the workflow dispatches one agent task per unit × lane.
+- **gate** — machine-written json under `_meta/extractions/<slug>/gates/` that records pass or fail for a phase. every phase writes one and checks its predecessor.
+- **stale gate** — a prior gate invalidated by `domain-library rerun`. its old payload remains under `previous`, and `domain-library next` supplies the command to rebuild it.
+- **claim confidence** — `EXTRACTED` is an exact source quote, `INFERRED` is a disclosed interpretation marked `⚠` on pages, and `AMBIGUOUS` remains for phase 4 human review.
+- **embed** — an obsidian transclusion, `![[target#^block-id]]`, that renders a source passage in a concept page.
 
-## Maintaining the pipeline
+## maintenance
 
-Start with [`CONTRIBUTING.md`](CONTRIBUTING.md). Candidate research belongs in the maintainer backlog, not in runtime instructions or release claims.
+start with [`CONTRIBUTING.md`](CONTRIBUTING.md). keep candidate research in the maintainer backlog, not in runtime instructions or release claims.
 
-## Planned Upgrades
+## planned upgrades
 
-- Entity pages. The current version records entity mentions in extraction JSON but does not create entity pages; a future version will publish them.
-
-- Automatic run everything mode (no human intervention at page creation).
-
-- Onboarding plugin for popular agent harnesses.
-
-- Automated specialist agents: Library Auditor and Maintenance roles.
+- entity pages. the current version records entity mentions in extraction json but does not create entity pages.
+- an automatic run-everything mode without human intervention during page creation.
+- an onboarding plugin for popular agent harnesses.
+- automated specialist agents: library auditor and maintenance roles.
