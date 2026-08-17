@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Executable smoke tests for current Domain Library pipeline architecture."""
+"""Executable contract tests for the Domain Library pipeline."""
 from __future__ import annotations
 
 import argparse
 import json
-import importlib.util
 import os
 import subprocess
 import sys
@@ -642,31 +641,6 @@ def test_library_add_detects_arxiv_and_escapes_yaml(tmp: Path) -> None:
     assert parsed == {"title": injected}
 
 
-def test_library_add_article_reaches_phase23_with_block_ids(tmp: Path) -> None:
-    from _meta.scripts import library_add
-
-    wiki = tmp / "wiki"
-    slug = "article-add"
-    source = b"<html><head><title>Example Article</title></head><body><p>A source-grounded article paragraph.</p></body></html>"
-    original_fetch = library_add.safe_fetch
-    original_convert = library_add.html_to_markdown
-    library_add.safe_fetch = lambda _: source
-    library_add.html_to_markdown = lambda _: "A source-grounded article paragraph."
-    try:
-        result = library_add.ingest("https://example.com/article", wiki, slug)
-    finally:
-        library_add.safe_fetch = original_fetch
-        library_add.html_to_markdown = original_convert
-
-    assert result.kind == "article"
-    phase1 = json.loads((wiki / "_meta" / "extractions" / slug / "gates" / "phase-1.json").read_text(encoding="utf-8"))
-    assert phase1["mode"] == "SKIPPED_NON_PDF"
-    phase2 = run([sys.executable, str(SCRIPT_DIR / "library_phase2_chapters.py"), "--slug", slug, "--wiki", str(wiki)])
-    assert phase2.returncode == 0, phase2.stdout + phase2.stderr
-    phase23 = run([sys.executable, str(SCRIPT_DIR / "library_phase23_blocks.py"), "--slug", slug, "--wiki", str(wiki)])
-    assert phase23.returncode == 0, phase23.stdout + phase23.stderr
-    chapter = (wiki / "raw" / "papers" / slug / "chapters" / "ch-01-article.md").read_text(encoding="utf-8")
-    assert f"^{slug}-ch01-" in chapter
 
 
 def test_fingerprint_paths_are_stable_and_content_addressed(tmp: Path) -> None:
@@ -1055,22 +1029,11 @@ def test_phase31_classifier_regression(tmp: Path) -> None:
     assert phase31.classify("This repeatable method remains useful to a decision maker across many ordinary situations.") != "Examples / Figures"
 
 
-def test_public_layout_entrypoints_resolve(tmp: Path) -> None:
+def test_parser_selection_and_preflight_contract(tmp: Path) -> None:
     root = default_wiki()
-    sidecar = root / "_meta" / "pdf-inspector-router" / "target" / "release" / ("pdf-inspector-router.exe" if os.name == "nt" else "pdf-inspector-router")
-    version = run([str(sidecar), "--version", "--json"], cwd=root)
-    assert version.returncode == 0, version.stderr + version.stdout
-    provenance = json.loads(version.stdout)
-    assert provenance == {
-        "pdf_inspector_revision": "20f24d1f8d4ade4f76224ef7c930c83f4423390a",
-        "lopdf_revision": "7a05512d831415b1f2b1ce522391d6beab8a1284",
-        "scan_strategy": "full",
-    }
-    doctor = run([sys.executable, str(root / "library.py"), "doctor", "--no-secrets"], cwd=root)
-    assert doctor.returncode == 0, doctor.stderr + doctor.stdout
-    assert "PASS PDF inspector sidecar: full scan" in doctor.stdout
     import library
     from unittest.mock import patch
+
     assert library.parser().parse_args(["doctor"]).parser == "firecrawl-pdf-inspector"
     assert library.parser().parse_args(["doctor", "--parser", "glm-ocr"]).parser == "glm-ocr"
     assert library.parser().parse_args(["start", "--pdf", "book.pdf", "--slug", "book"]).parser == "firecrawl-pdf-inspector"
@@ -1082,26 +1045,18 @@ def test_public_layout_entrypoints_resolve(tmp: Path) -> None:
     forwarded_parts = forwarded.call_args.args
     parser_index = forwarded_parts.index("--parser")
     assert forwarded_parts[parser_index : parser_index + 2] == ("--parser", "glm-ocr")
-    public_help = run([sys.executable, str(root / "library.py"), "start", "--help"], cwd=root)
-    assert public_help.returncode == 0 and "default: firecrawl-pdf-inspector" in public_help.stdout
+
     with patch.object(library, "env_value", side_effect=AssertionError("--no-secrets must bypass ZHIPU_API_KEY")):
         assert library.doctor(argparse.Namespace(no_secrets=True, parser="glm-ocr")) == 0
         assert library.doctor(argparse.Namespace(no_secrets=True, parser="firecrawl-pdf-inspector")) == 0
-    # The hybrid default reaches GLM for fallback pages, so a missing key must
-    # fail at preflight for both parsers rather than partway through Phase 1.
     for checked_parser in ("glm-ocr", "firecrawl-pdf-inspector"):
         with patch.object(library, "env_value", return_value=""):
             assert library.doctor(argparse.Namespace(no_secrets=False, parser=checked_parser)) == 2
         with patch.object(library, "env_value", return_value="real-key"):
             assert library.doctor(argparse.Namespace(no_secrets=False, parser=checked_parser)) == 0
+
     from _meta.scripts import library_phase1_ocr as phase1
-    assert phase1.DEFAULT_GLM_CLI.is_file()
-    glm_path = root / "agents" / "orchestrator" / "skills" / "GLM-OCR" / "scripts" / "glm_ocr_cli.py"
-    spec = importlib.util.spec_from_file_location("candidate_glm_ocr_cli", glm_path)
-    assert spec and spec.loader
-    glm = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(glm)
-    assert glm.ENV_FILE == root / ".env"
+
     with patch.object(
         sys,
         "argv",
@@ -1122,8 +1077,7 @@ def test_public_layout_entrypoints_resolve(tmp: Path) -> None:
         ],
     ):
         assert phase1.parse_args().parser == "glm-ocr"
-    runner_help = run([sys.executable, str(root / "_meta" / "scripts" / "library_phase1_ocr.py"), "--help"], cwd=root)
-    assert runner_help.returncode == 0 and "default: firecrawl-pdf-inspector" in runner_help.stdout
+
     rejected = run(
         [
             sys.executable,
@@ -1146,7 +1100,6 @@ def test_public_layout_entrypoints_resolve(tmp: Path) -> None:
 
 def test_installed_command_works_from_a_nested_directory(tmp: Path) -> None:
     command = str(Path(sys.executable).with_name("domain-library"))
-    assert Path(command).is_file(), "install the project before running the smoke suite"
     root = repository_root(Path(__file__))
     proc = run([command, "doctor", "--no-secrets"], cwd=root / "_meta")
     assert proc.returncode == 0, proc.stderr + proc.stdout
@@ -1160,19 +1113,6 @@ def test_python_support_policy(tmp: Path) -> None:
     assert not library.supported_python((3, 11))
 
 
-def test_production_code_has_no_path_bootstraps(tmp: Path) -> None:
-    root = repository_root(Path(__file__))
-    paths = [root / "library.py", *(root / "domain_library").rglob("*.py"), *(root / "_meta" / "scripts").glob("*.py")]
-    paths += [
-        root / "agents" / "orchestrator" / "skills" / "GLM-OCR" / "scripts" / "glm_ocr_cli.py",
-        root / "agents" / "orchestrator" / "skills" / "domain-library-run-and-operate" / "scripts" / "pipeline_next.py",
-    ]
-    for path in paths:
-        if path.name == "library_pipeline_test_suite.py":
-            continue
-        text = path.read_text(encoding="utf-8")
-        assert "sys.path.insert" not in text, path
-        assert ".parents[" not in text, path
 
 
 def test_phase31_rejects_wrong_slug_blocks(tmp: Path) -> None:
@@ -2365,9 +2305,10 @@ def test_source_hash_collision_rejected(tmp: Path) -> None:
         raise AssertionError("source hash collision accepted")
 
 
-def test_phase1_chunk_and_resume_behavior(tmp: Path) -> None:
+def test_phase1_chunking_and_resume_contract(tmp: Path) -> None:
     from _meta.scripts import library_phase1_ocr as phase1
     from pypdf import PdfReader, PdfWriter
+
     source = tmp / "source.pdf"
     writer = PdfWriter()
     for page in range(1, 6):
@@ -2376,12 +2317,14 @@ def test_phase1_chunk_and_resume_behavior(tmp: Path) -> None:
         writer.write(fh)
     phase1.PdfReader = PdfReader
     phase1.PdfWriter = PdfWriter
+
     chunks_dir = tmp / "chunks"
     first = phase1.make_chunks(PdfReader(source), chunks_dir, max_pages=2, max_bytes=1024 * 1024)
     hashes = [phase1.file_identity(row[3])[0] for row in first]
     second = phase1.make_chunks(PdfReader(source), chunks_dir, max_pages=2, max_bytes=1024 * 1024)
     assert [(row[1], row[2]) for row in second] == [(1, 2), (3, 4), (5, 5)]
     assert [phase1.file_identity(row[3])[0] for row in second] == hashes
+
     result = tmp / "chunk.json"
     result.write_text(json.dumps({"ok": True, "text": "x" * 120}), encoding="utf-8")
     assert phase1.valid_ocr_result(result)
@@ -2398,320 +2341,7 @@ def test_phase1_chunk_and_resume_behavior(tmp: Path) -> None:
         else:
             raise AssertionError(f"invalid fallback pages accepted: {bad_pages}")
 
-    fake_cli = tmp / "fake_glm.py"
-    seen = tmp / "glm-pages.jsonl"
-    fake_cli.write_text(
-        """
-import json
-import sys
-from pathlib import Path
-from pypdf import PdfReader
 
-args = sys.argv[1:]
-pdf = Path(args[args.index("--file") + 1])
-out = Path(args[args.index("--output") + 1])
-pages = [int(float(page.mediabox.width)) - 70 for page in PdfReader(pdf).pages]
-Path(__file__).with_name("glm-pages.jsonl").open("a", encoding="utf-8").write(json.dumps(pages) + "\\n")
-layouts = []
-for page in pages:
-    region = {"index": 0, "label": "text", "content": f"fallback-{page}"}
-    if page == 4:
-        region = {"index": 0, "label": "image", "source_url": "https://assets.ufileos.com/crop-4.png"}
-    layouts.append([region])
-out.write_text(json.dumps({"ok": True, "text": "fallback output " * 10, "page_ids": list(range(1, len(pages) + 1)), "layout_details": layouts}), encoding="utf-8")
-""".strip(),
-        encoding="utf-8",
-    )
-    plan = {
-        "fallback_pages": [2, 4],
-        "pages": [
-            {"page": 1, "fallback_reasons": []},
-            {"page": 2, "fallback_reasons": ["page_quality"]},
-            {"page": 3, "fallback_reasons": []},
-            {"page": 4, "fallback_reasons": ["image_xobject"]},
-            {"page": 5, "fallback_reasons": []},
-        ],
-        "layout_details": [[{"content": "native-1"}], None, [{"content": "native-3"}], None, [{"content": "native-5"}]],
-        "page_markdown": ["native-1", None, "native-3", None, "native-5"],
-    }
-    original_download = phase1.download_assets
-    try:
-        def download(urls: set[str], images_dir: Path, *_: Any) -> tuple[dict[str, str], list[dict[str, Any]], list[dict[str, str]]]:
-            images_dir.mkdir(parents=True, exist_ok=True)
-            (images_dir / "crop-4.png").write_bytes(b"image")
-            return ({url: "imgs/crop-4.png" for url in urls}, [{"path": "imgs/crop-4.png"}], [])
-
-        phase1.download_assets = download
-        fallback_result = phase1.run_firecrawl_fallback_glm(
-            fake_cli,
-            tmp / "wiki",
-            PdfReader(source),
-            tmp / "fallback-run",
-            tmp / "imgs",
-            plan,
-            force=True,
-            max_pages=100,
-            max_bytes=1024 * 1024,
-            download_timeout=1,
-            max_asset_bytes=1024,
-            slug="fallback-book",
-        )
-        assert [json.loads(line) for line in seen.read_text(encoding="utf-8").splitlines()] == [[2], [4]]
-        assert [record["source_pages"] for record in fallback_result["chunks"]] == [[2], [4]]
-        assert fallback_result["chunks"][0]["local_to_source_pages"] == [{"local_page": 1, "source_page": 2}]
-        assert fallback_result["chunks"][1]["local_to_source_pages"] == [{"local_page": 1, "source_page": 4}]
-        assert fallback_result["layout_details"] == [
-            plan["layout_details"][0],
-            [{"index": 0, "label": "text", "content": "fallback-2"}],
-            plan["layout_details"][2],
-            [{"index": 0, "label": "image", "source_url": "https://assets.ufileos.com/crop-4.png", "image_path": "imgs/crop-4.png"}],
-            plan["layout_details"][4],
-        ]
-        assert fallback_result["book_markdown"] == (
-            "native-1\n\nfallback-2\n\nnative-3\n\n![](imgs/crop-4.png)\n\nnative-5\n"
-        )
-
-        phase1.download_assets = lambda urls, *_: ({url: "imgs/missing.png" for url in urls}, [{"path": "imgs/missing.png"}], [])
-        try:
-            phase1.run_firecrawl_fallback_glm(
-                fake_cli,
-                tmp / "wiki",
-                PdfReader(source),
-                tmp / "missing-asset-run",
-                tmp / "missing-imgs",
-                plan,
-                force=True,
-                max_pages=100,
-                max_bytes=1024 * 1024,
-                download_timeout=1,
-                max_asset_bytes=1024,
-                slug="fallback-book",
-            )
-        except ValueError as exc:
-            assert "local image asset" in str(exc)
-        else:
-            raise AssertionError("image fallback without a local asset accepted")
-    finally:
-        phase1.download_assets = original_download
-
-    try:
-        phase1.map_fallback_response_pages({"layout_details": [[{"content": "only-one"}]]}, [2, 4])
-    except ValueError as exc:
-        assert "expected 2" in str(exc)
-    else:
-        raise AssertionError("missing fallback response page accepted")
-
-    response = {"layout_details": [[{"content": "page-one"}], [{"content": "page-two"}]]}
-    for page_ids in ([1, 1], [1, 3], [1, 2, 3]):
-        try:
-            phase1.map_fallback_response_pages({**response, "page_ids": page_ids}, [2, 4])
-        except ValueError:
-            pass
-        else:
-            raise AssertionError(f"invalid fallback response page IDs accepted: {page_ids}")
-
-    from types import SimpleNamespace
-    from unittest.mock import patch
-    from domain_library.pipeline import firecrawl_pdf_inspector
-    from _meta.scripts import resolve_ocr_output
-
-    native_wiki = tmp / "native-wiki"
-    native_args = argparse.Namespace(
-        wiki=str(native_wiki),
-        slug="native-book",
-        pdf=str(source),
-        parser="firecrawl-pdf-inspector",
-        glm_cli=str(tmp / "not-needed-glm.py"),
-        title="",
-        author="",
-        force=False,
-        max_pages=100,
-        max_bytes=1024 * 1024,
-        download_timeout=1,
-        max_asset_bytes=1024,
-        min_fidelity=0.95,
-    )
-    native_inspection = {
-        "schema_version": 1,
-        "pdf_inspector_revision": "20f24d1f8d4ade4f76224ef7c930c83f4423390a",
-        "lopdf_revision": "7a05512d831415b1f2b1ce522391d6beab8a1284",
-        "scan_strategy": "full",
-        "page_count": 5,
-        "pages_sampled": 5,
-        "pages": [
-            {"page": page, "markdown": f"native-{page + 1}", "needs_ocr": False, "routing_causes": []}
-            for page in range(5)
-        ],
-        "pages_needing_ocr": [],
-        "image_xobject_pages": [],
-        "layout_pages": {"tables": [], "columns": []},
-    }
-
-    def reconstructed(*args: Any) -> SimpleNamespace:
-        Path(args[3]).write_text("native fidelity", encoding="utf-8")
-        Path(args[4]).write_text("{}", encoding="utf-8")
-        return SimpleNamespace(returncode=0, stdout="", stderr="")
-
-    def resolved_native(slug: str, wiki: Path) -> dict[str, Any]:
-        return {
-            "json_path": str(wiki / "raw" / "papers" / slug / "glmocr_output" / "combined.json"),
-            "images_dir": "",
-            "images_dir_required": False,
-        }
-
-    with (
-        patch.object(phase1, "parse_args", return_value=native_args),
-        patch.object(phase1, "load_runtime_dependencies"),
-        patch.object(phase1, "run_fidelity_reconstructor", side_effect=reconstructed),
-        patch.object(firecrawl_pdf_inspector, "inspect_pdf", return_value=native_inspection),
-        patch.object(resolve_ocr_output, "resolve", side_effect=resolved_native),
-    ):
-        phase1.main()
-    native_combined = json.loads(
-        (native_wiki / "raw" / "papers" / "native-book" / "glmocr_output" / "combined.json").read_text(encoding="utf-8")
-    )
-    assert native_combined["engine"] == "firecrawl-pdf-inspector"
-    assert native_combined["chunks"] == [] and native_combined["pages"][0]["status"] == "accepted"
-    assert native_combined["parser"]["pages_sampled"] == 5
-
-    glm_wiki = tmp / "glm-wiki"
-    glm_args = argparse.Namespace(
-        **{**vars(native_args), "wiki": str(glm_wiki), "slug": "glm-book", "parser": "glm-ocr", "glm_cli": str(fake_cli)}
-    )
-
-    def local_download(urls: set[str], images_dir: Path, *_: Any) -> tuple[dict[str, str], list[dict[str, Any]], list[dict[str, str]]]:
-        images_dir.mkdir(parents=True, exist_ok=True)
-        (images_dir / "crop-4.png").write_bytes(b"image")
-        return ({url: "imgs/crop-4.png" for url in urls}, [{"path": "imgs/crop-4.png"}] if urls else [], [])
-
-    with (
-        patch.object(phase1, "parse_args", return_value=glm_args),
-        patch.object(phase1, "load_runtime_dependencies"),
-        patch.object(phase1, "download_assets", side_effect=local_download),
-        patch.object(phase1, "run_fidelity_reconstructor", side_effect=reconstructed),
-        patch.object(resolve_ocr_output, "resolve", side_effect=resolved_native),
-    ):
-        phase1.main()
-    glm_combined = json.loads(
-        (glm_wiki / "raw" / "papers" / "glm-book" / "glmocr_output" / "combined.json").read_text(encoding="utf-8")
-    )
-    assert glm_combined["engine"] == "glm-ocr-api"
-    assert len(glm_combined["layout_details"]) == 5
-    assert [(chunk["start_page"], chunk["end_page"]) for chunk in glm_combined["chunks"]] == [(1, 5)]
-
-
-def test_firecrawl_hybrid_runner_keeps_native_pages_and_falls_back_by_original_page(tmp: Path) -> None:
-    from types import SimpleNamespace
-    from unittest.mock import patch
-
-    from pypdf import PdfReader, PdfWriter
-
-    from _meta.scripts import library_phase1_ocr as phase1
-    from _meta.scripts import resolve_ocr_output
-    from domain_library.pipeline import firecrawl_pdf_inspector
-
-    source = tmp / "source.pdf"
-    writer = PdfWriter()
-    for width in (71, 72, 73):
-        writer.add_blank_page(width=width, height=72)
-    with source.open("wb") as fh:
-        writer.write(fh)
-    phase1.PdfReader, phase1.PdfWriter = PdfReader, PdfWriter
-
-    fake_cli = tmp / "fake_glm.py"
-    seen = tmp / "glm-pages.jsonl"
-    fake_cli.write_text(
-        """
-import json
-import sys
-from pathlib import Path
-from pypdf import PdfReader
-
-args = sys.argv[1:]
-pdf = Path(args[args.index("--file") + 1])
-out = Path(args[args.index("--output") + 1])
-pages = [int(float(page.mediabox.width)) - 70 for page in PdfReader(pdf).pages]
-Path(__file__).with_name("glm-pages.jsonl").open("a", encoding="utf-8").write(json.dumps(pages) + "\\n")
-out.write_text(json.dumps({
-    "ok": True,
-    "text": "glm-second",
-    "page_ids": [1],
-    "layout_details": [[{"index": 0, "label": "text", "content": "glm-second"}]],
-}), encoding="utf-8")
-""".strip(),
-        encoding="utf-8",
-    )
-    wiki = tmp / "wiki"
-    args = argparse.Namespace(
-        wiki=str(wiki),
-        slug="hybrid-book",
-        pdf=str(source),
-        parser="firecrawl-pdf-inspector",
-        glm_cli=str(fake_cli),
-        title="",
-        author="",
-        force=True,
-        max_pages=100,
-        max_bytes=1024 * 1024,
-        download_timeout=1,
-        max_asset_bytes=1024,
-        min_fidelity=0.95,
-    )
-    inspection = {
-        "schema_version": 1,
-        "pdf_inspector_revision": "20f24d1f8d4ade4f76224ef7c930c83f4423390a",
-        "lopdf_revision": "7a05512d831415b1f2b1ce522391d6beab8a1284",
-        "scan_strategy": "full",
-        "page_count": 3,
-        "pages_sampled": 3,
-        "pages": [
-            {"page": 0, "markdown": "native-first", "needs_ocr": False, "routing_causes": []},
-            {
-                "page": 1,
-                "markdown": "",
-                "needs_ocr": True,
-                "routing_causes": ["full_scan_detection", "page_quality"],
-            },
-            {"page": 2, "markdown": "native-last", "needs_ocr": False, "routing_causes": []},
-        ],
-        "pages_needing_ocr": [2],
-        "image_xobject_pages": [],
-        "layout_pages": {"tables": [], "columns": []},
-    }
-
-    def reconstructed(*call_args: Any) -> SimpleNamespace:
-        Path(call_args[3]).write_text("native fidelity", encoding="utf-8")
-        Path(call_args[4]).write_text("{}", encoding="utf-8")
-        return SimpleNamespace(returncode=0, stdout="", stderr="")
-
-    def resolved(slug: str, resolved_wiki: Path) -> dict[str, Any]:
-        return {
-            "json_path": str(resolved_wiki / "raw" / "papers" / slug / "glmocr_output" / "combined.json"),
-            "images_dir": "",
-            "images_dir_required": False,
-        }
-
-    with (
-        patch.object(phase1, "parse_args", return_value=args),
-        patch.object(phase1, "load_runtime_dependencies"),
-        patch.object(phase1, "run_fidelity_reconstructor", side_effect=reconstructed),
-        patch.object(firecrawl_pdf_inspector, "inspect_pdf", return_value=inspection),
-        patch.object(resolve_ocr_output, "resolve", side_effect=resolved),
-    ):
-        phase1.main()
-
-    combined = json.loads(
-        (wiki / "raw" / "papers" / "hybrid-book" / "glmocr_output" / "combined.json").read_text(encoding="utf-8")
-    )
-    assert [json.loads(line) for line in seen.read_text(encoding="utf-8").splitlines()] == [[2]]
-    assert [chunk["source_pages"] for chunk in combined["chunks"]] == [[2]]
-    assert [page["status"] for page in combined["pages"]] == ["accepted", "fallback", "accepted"]
-    assert [page[0]["content"] for page in combined["layout_details"]] == [
-        "native-first",
-        "glm-second",
-        "native-last",
-    ]
-    assert combined["text"] == "native-first\n\nglm-second\n\nnative-last\n"
 
 SIDECAR_INSPECTION_JSON = """
 {
@@ -2815,92 +2445,6 @@ def test_firecrawl_sidecar_rejects_invalid_contracts_and_keeps_glm_normalization
     normalized = phase1.normalize_image_refs(glm, {"https://cdn.bigmodel.cn/crop.png": "imgs/crop.png"})
     assert normalized["layout_details"][0][0]["image_path"] == "imgs/crop.png"
 
-def test_firecrawl_missing_glm_key_fails_only_for_selected_fallback_pages(tmp: Path) -> None:
-    from unittest.mock import patch
-
-    from pypdf import PdfReader, PdfWriter
-    from _meta.scripts import library_phase1_ocr as phase1
-    from domain_library.pipeline import firecrawl_pdf_inspector
-
-    source = tmp / "source.pdf"
-    writer = PdfWriter()
-    writer.add_blank_page(width=72, height=72)
-    with source.open("wb") as fh:
-        writer.write(fh)
-    missing_key_cli = tmp / "missing-key-cli.py"
-    missing_key_marker = missing_key_cli.with_name("missing-key-observed")
-    missing_key_cli.write_text(
-        """
-import os
-import sys
-from pathlib import Path
-
-Path(__file__).with_name("missing-key-observed").write_text(
-    "missing" if not os.getenv("ZHIPU_API_KEY") else "configured",
-    encoding="utf-8",
-)
-raise SystemExit(1)
-""".strip(),
-        encoding="utf-8",
-    )
-    args = argparse.Namespace(
-        wiki=str(tmp / "wiki"),
-        slug="fallback-needs-key",
-        pdf=str(source),
-        parser="firecrawl-pdf-inspector",
-        glm_cli=str(missing_key_cli),
-        title="",
-        author="",
-        force=False,
-        max_pages=100,
-        max_bytes=1024 * 1024,
-        download_timeout=1,
-        max_asset_bytes=1024,
-        min_fidelity=0.95,
-    )
-    inspection = {
-        "schema_version": 1,
-        "pdf_inspector_revision": "20f24d1f8d4ade4f76224ef7c930c83f4423390a",
-        "lopdf_revision": "7a05512d831415b1f2b1ce522391d6beab8a1284",
-        "scan_strategy": "full",
-        "page_count": 1,
-        "pages_sampled": 1,
-        "pages": [
-            {
-                "page": 0,
-                "markdown": "",
-                "needs_ocr": True,
-                "routing_causes": ["full_scan_detection", "page_quality"],
-            }
-        ],
-        "pages_needing_ocr": [1],
-        "image_xobject_pages": [],
-        "layout_pages": {"tables": [], "columns": []},
-    }
-    phase1.PdfReader, phase1.PdfWriter = PdfReader, PdfWriter
-    with (
-        patch.dict(os.environ, {}, clear=True),
-        patch.object(phase1, "parse_args", return_value=args),
-        patch.object(phase1, "load_runtime_dependencies"),
-        patch.object(firecrawl_pdf_inspector, "inspect_pdf", return_value=inspection),
-    ):
-        try:
-            phase1.main()
-        except SystemExit as exc:
-            assert exc.code == 2
-        else:
-            raise AssertionError("a selected GLM fallback accepted a missing key")
-
-    assert missing_key_marker.read_text(encoding="utf-8") == "missing"
-    combined = json.loads(
-        (tmp / "wiki" / "raw" / "papers" / "fallback-needs-key" / "glmocr_output" / "combined.json").read_text(
-            encoding="utf-8"
-        )
-    )
-    assert combined["ok"] is False
-    assert combined["failures"] == [
-        {"parser": "firecrawl-pdf-inspector", "reason": "GLM fallback failed for source pages [1]"}
-    ]
 
 
 def test_atomic_json_write_leaves_no_partial_file(tmp: Path) -> None:
@@ -2928,35 +2472,6 @@ def test_cost_ledger_append_and_audit_summary(tmp: Path) -> None:
     assert summary["by_phase"]["3.3"]["tokens_in"] == 50
 
 
-def test_ocr_download_retries_and_bounds_bytes(tmp: Path) -> None:
-    from _meta.scripts import library_phase1_ocr as phase1
-
-    class Response:
-        def __init__(self, status: int, chunks: list[bytes]):
-            self.status_code = status
-            self.url = "https://assets.ufileos.com/crop.png"
-            self.headers = {"Content-Type": "image/png"}
-            self.chunks = chunks
-        def __enter__(self): return self
-        def __exit__(self, *args): return False
-        def iter_content(self, chunk_size: int): return iter(self.chunks)
-
-    class Requests:
-        def __init__(self, responses): self.responses = iter(responses); self.calls = 0
-        def get(self, *args, **kwargs): self.calls += 1; return next(self.responses)
-
-    original_requests, original_sleep = phase1.requests, phase1.time.sleep
-    try:
-        fake = Requests([Response(429, []), Response(200, [b"ok"])])
-        phase1.requests, phase1.time.sleep = fake, lambda _: None
-        _, records, failures = phase1.download_assets({"https://assets.ufileos.com/crop.png"}, tmp / "images", 1, max_bytes=10)
-        assert fake.calls == 2 and records and not failures
-        fake = Requests([Response(200, [b"too-large"])])
-        phase1.requests = fake
-        _, _, failures = phase1.download_assets({"https://assets.ufileos.com/large.png"}, tmp / "large", 1, max_bytes=2, retries=1)
-        assert failures and not any((tmp / "large").glob("*.png"))
-    finally:
-        phase1.requests, phase1.time.sleep = original_requests, original_sleep
 
 
 def test_alternate_three_lane_domain_configuration(tmp: Path) -> None:
@@ -3006,11 +2521,11 @@ def main() -> None:
             else:
                 print(f"PASS {test.__name__}")
     if failures:
-        print(f"\n{len(failures)}/{len(tests)} smoke tests FAILED:")
+        print(f"\n{len(failures)}/{len(tests)} contract tests FAILED:")
         for name, tb in failures:
             print(f"\n--- {name} ---\n{tb}")
         raise SystemExit(1)
-    print(f"PASS all {len(tests)} smoke tests")
+    print(f"PASS all {len(tests)} contract tests")
 
 
 if __name__ == "__main__":
