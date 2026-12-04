@@ -24,21 +24,15 @@ from domain_library.chapter_format import (
     block_anchor,
     block_pattern,
     chapter_number_from_name,
-    is_bare_fallback_chunk,
     split_frontmatter,
 )
 
 
 def annotatable_files(input_dir: Path, include_fallback: bool = True) -> list[Path]:
-    files: list[Path] = []
-    for path in sorted(input_dir.glob("*.md")):
-        ch = chapter_number_from_name(path)
-        if ch is None:
-            continue
-        if is_bare_fallback_chunk(path) and not include_fallback:
-            continue
-        files.append(path)
-    return files
+    return [
+        path for path in sorted(input_dir.glob("*.md"))
+        if chapter_number_from_name(path, include_fallback=include_fallback) is not None
+    ]
 
 
 def collect_existing(files: list[Path], slug: str) -> dict[int, int]:
@@ -153,7 +147,7 @@ def annotate_directory(input_dir: Path, slug: str, include_fallback: bool = True
     counters = collect_existing(files, slug)
     results: list[dict[str, Any]] = []
     for path in files:
-        ch = chapter_number_from_name(path)
+        ch = chapter_number_from_name(path, include_fallback=include_fallback)
         assert ch is not None
         result = annotate_file(path, slug, ch, counters[ch])
         counters[ch] = result["max_block"]

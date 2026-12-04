@@ -22,7 +22,7 @@
 | `ch-08-risk-part2.md`   | `ch08-part02`  | `_meta/extractions/<slug>/team-ch08-part02/`  |
 | `ch-01-opening-part01.md` | `ch01-part01` | `_meta/extractions/<slug>/team-ch01-part01/` |
 
-Block IDs remain compatible: `^<slug>-chNN-####`. Bare fallback chunks use `ch00` with a global counter across all fallback files.
+Block IDs use `^<slug>-chNN-####`, with minimum widths of two chapter digits and four counter digits. Bare `part-NNN.md` chunks are forbidden in canonical extraction. The standalone legacy annotator can still use `ch00` and one counter across fallback files.
 
 Phase 3.2 size splitting emits `*-partNN.md` files from previously unsplit `chNN` units only. Nested splits of already-parted files are forbidden because `unit_id` has a single part namespace and recursive parts would collide.
 

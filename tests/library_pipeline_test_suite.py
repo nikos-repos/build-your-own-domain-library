@@ -2051,11 +2051,17 @@ def test_phase5_rejects_existing_page_without_force(tmp: Path) -> None:
 
 def test_units_do_not_collapse_parts(tmp: Path) -> None:
     ch = tmp / "chapters"; ch.mkdir()
-    for name in ["ch-08-risk.md", "ch-08-risk-part2.md", "part-001.md"]:
+    for name in ["ch-08-risk.md", "ch-08-risk-part2.md"]:
         (ch / name).write_text("text\n", encoding="utf-8")
     ids = [u.unit_id for u in discover_units(ch, "slug")]
-    assert ids == ["ch00-part001", "ch08", "ch08-part02"] or ids == ["ch08", "ch08-part02", "ch00-part001"]
-    assert len(ids) == len(set(ids))
+    assert ids == ["ch08", "ch08-part02"]
+    (ch / "part-001.md").write_text("text\n", encoding="utf-8")
+    try:
+        discover_units(ch, "slug")
+    except ValueError as exc:
+        assert "bare fallback chunk" in str(exc)
+    else:
+        raise AssertionError("canonical discovery accepted a bare fallback chunk")
 
 
 def test_block_annotator_scans_fallback_chunks(tmp: Path) -> None:

@@ -52,7 +52,7 @@ Before work, read `PAGE_SCHEMA.md`, `index.md`, and recent `log.md` entries. Tre
 
 ## Naming schema
 
-Extraction unit directories use `team-<unit_id>`, where `unit_id` is collision-safe: `ch08`, `ch08-part02`, or `ch00-part001`.
+Extraction unit directories use `team-<unit_id>`, where `unit_id` is collision-safe, for example `ch08` or `ch08-part02`. Bare `part-NNN.md` fallback chunks are not extraction units.
 
 | Owner           | File                                 |
 | --------------- | ------------------------------------ |

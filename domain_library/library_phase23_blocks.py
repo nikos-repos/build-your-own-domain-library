@@ -15,7 +15,6 @@ from domain_library.block_annotator import annotate_directory
 from domain_library.chapter_format import (
     chapter_number_from_name,
     discover_units,
-    is_bare_fallback_chunk,
     iter_block_candidates,
 )
 from domain_library.blockid_validator import duplicate_suspects
@@ -88,9 +87,6 @@ def validate_manifest_files(raw_root: Path, chapters_dir: Path, manifest_path: P
     extras = sorted(actual_set - manifest_set)
     if extras:
         raise RuntimeError(f"chapters directory has markdown files not in manifest: {[str(p) for p in extras]}")
-    for path in paths:
-        if is_bare_fallback_chunk(path):
-            raise RuntimeError(f"bare fallback chunk is forbidden in canonical Phase 2.3: {path.name}")
     units = discover_units(chapters_dir, slug)
     if len(units) != len(paths):
         raise RuntimeError(f"manifest has {len(paths)} files but chapter discovery found {len(units)}")

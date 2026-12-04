@@ -131,9 +131,13 @@ def _unit_id(chapter: int, part: int | None) -> str:
     return f"ch{chapter:02d}" + (f"-part{part:02d}" if part is not None else "")
 
 
-def chapter_number_from_name(path: Path) -> int | None:
+def chapter_number_from_name(path: Path, *, include_fallback: bool = False) -> int | None:
     parsed = parse_unit(path)
-    return parsed[0] if parsed is not None else None
+    if parsed is not None:
+        return parsed[0]
+    if include_fallback and is_bare_fallback_chunk(path):
+        return 0
+    return None
 
 
 @dataclass(frozen=True, order=True)
@@ -155,17 +159,22 @@ def parse_unit(path: Path) -> tuple[int, int | None, str] | None:
         chapter = int(match[1])
         part = part_number(path)
         return chapter, part, _unit_id(chapter, part)
-    if fallback := _PART_TOKEN.fullmatch(path.stem):
-        part = int(fallback[1])
-        return 0, part, f"ch00-part{part:03d}"
     return None
 
 
 def discover_units(chapters_dir: str | Path, slug: str = "") -> list[ExtractionUnit]:
+    """Discover canonical chapter units, rejecting fixed-size fallback files.
+
+    @cc [label:product] canonical-chapter-units
+    Bare part-NNN files are not canonical units, even beside valid chapters.
+    Standalone legacy annotation can still read those files as chapter zero.
+    """
     root = Path(chapters_dir)
     units: list[ExtractionUnit] = []
     seen: set[str] = set()
     for path in sorted(root.glob("*.md")):
+        if is_bare_fallback_chunk(path):
+            raise ValueError(f"bare fallback chunk is forbidden in canonical chapter discovery: {path.name}")
         parsed = parse_unit(path)
         if not parsed:
             continue
