@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -303,18 +304,26 @@ def download_assets(urls: set[str], images_dir: Path, timeout: float, max_bytes:
                         if not content_type.startswith("image/"):
                             raise RuntimeError(f"unexpected content type {content_type!r}")
                         total = 0
-                        with target.open("wb") as fh:
-                            for chunk in resp.iter_content(chunk_size=64 * 1024):
-                                if not chunk:
-                                    continue
-                                total += len(chunk)
-                                if total > max_bytes:
-                                    raise RuntimeError(f"asset exceeds {max_bytes} bytes")
-                                fh.write(chunk)
+                        temp_path = None
+                        try:
+                            with tempfile.NamedTemporaryFile(dir=images_dir, prefix=f".{name}.", delete=False) as fh:
+                                temp_path = Path(fh.name)
+                                for chunk in resp.iter_content(chunk_size=64 * 1024):
+                                    if not chunk:
+                                        continue
+                                    total += len(chunk)
+                                    if total > max_bytes:
+                                        raise RuntimeError(f"asset exceeds {max_bytes} bytes")
+                                    fh.write(chunk)
+                            if total:
+                                temp_path.replace(target)
+                                temp_path = None
+                        finally:
+                            if temp_path is not None:
+                                temp_path.unlink(missing_ok=True)
                     error = ""
                     break
                 except Exception as exc:
-                    target.unlink(missing_ok=True)
                     error = str(exc)
                     if attempt + 1 < retries:
                         time.sleep(2 ** attempt)
