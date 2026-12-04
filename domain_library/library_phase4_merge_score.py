@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from domain_library.common import pipeline_parser
 from typing import Any
@@ -22,44 +20,20 @@ from domain_library import scoring_layer
 
 RUNNER = "library_phase4_merge_score.py"
 
-EXTRACTION_SKIP_NAMES = {
-    "master-scored.json",
-    "master-top.json",
-    "master-top-clean.json",
-    "master-top56.json",
-    "master-top56-clean.json",
-    "phase4-scoring-report.json",
-    "phase4-confirmation.json",
-    "blockid-validation-report.json",
-    "schema-validation-report.json",
-    "specialist-verification.json",
-    "specialist-dispatch-report.json",
-    "presentation-report.json",
-    "pipeline-run-manifest.json",
-}
-
-
 from domain_library.common import (  # shared plumbing — audit T10
     confirmation_path,
     confirmed_path,
     extraction_root,
-    gate_path,
-    load_state,
     read_json,
     rel,
     resolve_path,
     schema_dir,
-    state_path,
     utc_now,
-    write_gate,
     write_json,
     verification_path,
 )
 from domain_library import common as pipeline_common
-
-
-def write_state(wiki: Path, slug: str, status: str, current_phase: str, completed: list[str], gates: dict[str, str]) -> None:
-    pipeline_common.write_state(wiki, slug, status, current_phase, completed, gates, runner=RUNNER)
+from domain_library.phases import Halt, PhaseRun, run_phase
 
 
 def chapters_dir(wiki: Path, slug: str) -> Path:
@@ -106,20 +80,9 @@ def blockid_marker_path(wiki: Path, slug: str) -> Path:
     return extraction_root(wiki, slug) / "_blockid_valid"
 
 
-def preflight_phase35(wiki: Path, slug: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    state = load_state(wiki, slug)
-    gate = gate_path(wiki, slug, "3.5")
-    if not gate.exists():
-        raise FileNotFoundError(f"Phase 3.5 gate not found: {gate}")
-    gate_data = read_json(gate)
-    if gate_data.get("status") != "PASS":
-        raise RuntimeError(f"Phase 3.5 gate is not PASS: {gate}")
-    completed = set(str(x) for x in state.get("completed_phases", []))
-    if "3.5" not in completed:
-        raise RuntimeError("pipeline-state.json does not mark Phase 3.5 complete")
-    if state.get("status") not in {"READY_FOR_4", "IN_PROGRESS", "AWAITING_USER_CONFIRMATION"}:
-        raise RuntimeError(f"pipeline-state status is not ready for Phase 4: {state.get('status')}")
-    report_ref = gate_data.get("presentation_report")
+def check_presentation_report(wiki: Path, phase35_gate: dict[str, Any]) -> None:
+    """The Phase 3.5 presentation report the gate names, when it names one, must be PASS."""
+    report_ref = phase35_gate.get("presentation_report")
     if report_ref:
         report = resolve_path(report_ref, wiki)
         if not report.exists():
@@ -127,7 +90,6 @@ def preflight_phase35(wiki: Path, slug: str) -> tuple[dict[str, Any], dict[str, 
         data = read_json(report)
         if data.get("status") != "PASS":
             raise RuntimeError(f"Phase 3.5 presentation report is not PASS: {report}")
-    return state, gate_data
 
 
 def require_phase34_schema_pass(wiki: Path, slug: str) -> None:
@@ -188,9 +150,7 @@ def lane_from_schema_file(path: Path, lane_order: list[str]) -> str:
 
 def concept_source_map(sdir: Path, lane_order: list[str]) -> dict[str, list[dict[str, Any]]]:
     sources: dict[str, list[dict[str, Any]]] = {}
-    for json_file in sorted(sdir.glob("*.json")):
-        if json_file.name.startswith("_") or json_file.name in EXTRACTION_SKIP_NAMES or json_file.name.endswith("-report.json"):
-            continue
+    for json_file in scoring_layer.extraction_files(sdir):
         data = read_json(json_file)
         lane = lane_from_schema_file(json_file, lane_order)
         chapter = data.get("chapter")
@@ -242,9 +202,7 @@ def claims_needing_human_eyes(sdir: Path, verification: dict[str, Any], lane_ord
         if isinstance(result, dict)
     }
     rows: list[dict[str, Any]] = []
-    for path in sorted(sdir.glob("*.json")):
-        if path.name.startswith("_") or path.name in EXTRACTION_SKIP_NAMES:
-            continue
+    for path in scoring_layer.extraction_files(sdir):
         data = read_json(path)
         claims = data.get("claims", [])
         if not isinstance(claims, list):
@@ -504,16 +462,13 @@ def render_candidates_markdown(slug: str, clean_concepts: dict[str, dict[str, An
     return "\n".join(lines).rstrip() + "\n"
 
 
-def prepare(args: argparse.Namespace) -> None:
+def prepare(args: argparse.Namespace) -> dict[str, Any]:
     wiki = args.wiki
-    lane_order = list(pipeline_common.configured_lanes(wiki))
     slug = pipeline_common.validate_slug(args.slug)
-    gates: dict[str, str] = {}
-    completed: list[str] = []
-    try:
-        state, phase35_gate = preflight_phase35(wiki, slug)
-        gates.update({str(k): str(v) for k, v in state.get("gates", {}).items()})
-        completed = [str(x) for x in state.get("completed_phases", [])]
+
+    def work(run: PhaseRun) -> dict[str, Any]:
+        check_presentation_report(wiki, run.previous_gate)
+        lane_order = list(pipeline_common.configured_lanes(wiki))
         require_phase34_schema_pass(wiki, slug)
         sdir = schema_dir(wiki, slug)
         cdir = chapters_dir(wiki, slug)
@@ -606,7 +561,7 @@ def prepare(args: argparse.Namespace) -> None:
             "slug": slug,
             "generated_at": utc_now(),
             "generated_by": RUNNER,
-            "phase_3_5_gate": phase35_gate,
+            "phase_3_5_gate": run.previous_gate,
             "schema_dir": rel(sdir, wiki),
             "master_scored": rel(scored_path(wiki, slug), wiki),
             "master_top": rel(top_path(wiki, slug), wiki),
@@ -626,9 +581,7 @@ def prepare(args: argparse.Namespace) -> None:
             "failures": [],
         }
         write_json(scoring_report_path(wiki, slug), report)
-        phase4_gate = write_gate(
-            wiki,
-            slug,
+        gate = run.gate(
             "4",
             "AWAITING_USER_CONFIRMATION",
             {
@@ -641,52 +594,32 @@ def prepare(args: argparse.Namespace) -> None:
                 "blockid_report": rel(blockid_report_path(wiki, slug), wiki),
             },
         )
-        gates["4"] = rel(phase4_gate, wiki)
-        write_state(wiki, slug, "AWAITING_USER_CONFIRMATION", "4", completed, gates)
-    except Exception as exc:
-        if not gates:
-            try:
-                state = load_state(wiki, slug)
-                gates.update({str(k): str(v) for k, v in state.get("gates", {}).items()})
-                completed = [str(x) for x in state.get("completed_phases", [])]
-            except Exception:
-                pass
-        fail_gate = write_gate(wiki, slug, "4", "FAIL", {"reason": str(exc), "stage": "prepare", "scoring_report": rel(scoring_report_path(wiki, slug), wiki)})
-        gates["4"] = rel(fail_gate, wiki)
-        write_state(wiki, slug, "FAILED", "4", completed, gates)
-        if not scoring_report_path(wiki, slug).exists():
-            write_json(
-                scoring_report_path(wiki, slug),
-                {
-                    "schema_version": 1,
-                    "status": "FAIL",
-                    "slug": slug,
-                    "generated_at": utc_now(),
-                    "generated_by": RUNNER,
-                    "stage": "prepare",
-                    "failures": [str(exc)],
-                },
-            )
-        print(f"ERROR: {exc}", file=sys.stderr)
-        raise SystemExit(2)
+        run.status = "AWAITING_USER_CONFIRMATION"  # a human selects the concepts; --confirm passes the gate
+        return {
+            "status": "AWAITING_USER_CONFIRMATION",
+            "slug": slug,
+            "phase_4_gate": gate,
+            "candidate_markdown": rel(candidates_md_path(wiki, slug), wiki),
+            "candidate_count": len(clean_concepts),
+        }
 
-    print(
-        json.dumps(
-            {
-                "status": "AWAITING_USER_CONFIRMATION",
-                "slug": slug,
-                "phase_4_gate": gates["4"],
-                "candidate_markdown": rel(candidates_md_path(wiki, slug), wiki),
-                "candidate_count": len(clean_concepts),
-            },
-            indent=2,
-        )
+    # Written as the FAIL scoring report when a run fails before writing one and none exists yet.
+    failure_report = {"schema_version": 1, "slug": slug, "generated_at": utc_now(), "generated_by": RUNNER, "stage": "prepare"}
+    return run_phase(
+        "4",
+        wiki,
+        slug,
+        work,
+        report_path=scoring_report_path(wiki, slug),
+        report=None if scoring_report_path(wiki, slug).exists() else failure_report,
+        report_key="scoring_report",
+        fail_fields={"stage": "prepare"},
     )
 
 
-class SelectionError(RuntimeError):
+class SelectionError(Halt):
     """Invalid user selection: recoverable — fix the selection JSON and rerun
-    --confirm. Does not mark the pipeline FAILED."""
+    --confirm. The AWAITING gate and state stay as they are."""
 
 
 def selection_slugs(selection: dict[str, Any]) -> list[str]:
@@ -705,20 +638,49 @@ def selection_slugs(selection: dict[str, Any]) -> list[str]:
             elif isinstance(item, dict) and item.get("slug"):
                 out.append(str(item["slug"]))
         return out
-    raise RuntimeError("selection JSON must contain confirmed_slugs, selected_slugs, slugs, or concepts")
+    raise SelectionError("selection JSON must contain confirmed_slugs, selected_slugs, slugs, or concepts")
 
 
-def confirm(args: argparse.Namespace) -> None:
+def selected_slugs(selection_file: Path, clean_concepts: dict[str, dict[str, Any]], candidates: dict[str, Any], allow_flagged_duplicates: bool) -> list[str]:
+    """The user's selection, checked against the clean candidates; any problem is a SelectionError."""
+    try:
+        selection = read_json(selection_file)
+    except (OSError, ValueError) as exc:
+        raise SelectionError(f"selection JSON unreadable: {exc}") from exc
+    slugs = selection_slugs(selection)
+    if not slugs:
+        raise SelectionError("confirmation selected zero concepts")
+    duplicates = sorted(slug_value for slug_value, count in {s: slugs.count(s) for s in slugs}.items() if count > 1)
+    if duplicates:
+        raise SelectionError(f"duplicate selected slugs: {duplicates}")
+    unknown = sorted(set(slugs) - set(clean_concepts))
+    if unknown:
+        raise SelectionError(f"selected slugs are not clean Phase 4 candidates: {unknown}")
+    dirty = sorted(slug_value for slug_value in slugs if not latex_slug_filter.is_clean_slug(slug_value))
+    if dirty:
+        raise SelectionError(f"selected slugs failed LaTeX/artifact filter: {dirty}")
+    if not allow_flagged_duplicates:
+        selected_set = set(slugs)
+        flags = candidates.get("duplicate_flags", [])
+        both_selected = [f for f in flags if f.get("kind") == "in-batch" and len(selected_set & set(f.get("slugs", []))) > 1]
+        vs_existing = [f for f in flags if f.get("kind") == "vs-existing" and selected_set & set(f.get("slugs", []))]
+        if both_selected or vs_existing:
+            details = [f"{'+'.join(f['slugs'])} ({f['reason']})" for f in both_selected]
+            details += [f"{f['slugs'][0]} vs existing {','.join(f['existing'])} ({f['reason']})" for f in vs_existing]
+            raise SelectionError(
+                "selection includes duplicate-flagged slugs — pick one per flagged group, or rerun with "
+                f"--allow-flagged-duplicates for an intentional override: {details}"
+            )
+    return slugs
+
+
+def confirm(args: argparse.Namespace) -> dict[str, Any]:
     wiki = args.wiki
     slug = pipeline_common.validate_slug(args.slug)
-    gates: dict[str, str] = {}
-    completed: list[str] = []
-    try:
-        state, phase35_gate = preflight_phase35(wiki, slug)
-        gates.update({str(k): str(v) for k, v in state.get("gates", {}).items()})
-        completed = [str(x) for x in state.get("completed_phases", [])]
-        if state.get("status") != "AWAITING_USER_CONFIRMATION":
-            raise RuntimeError(f"Phase 4 confirmation requires AWAITING_USER_CONFIRMATION state, got {state.get('status')}")
+    selection_file = resolve_path(args.selection, wiki)
+
+    def work(run: PhaseRun) -> dict[str, Any]:
+        check_presentation_report(wiki, run.previous_gate)
         scoring_report = read_json(scoring_report_path(wiki, slug))
         if scoring_report.get("status") != "AWAITING_USER_CONFIRMATION":
             raise RuntimeError("Phase 4 scoring report is not awaiting user confirmation")
@@ -726,33 +688,13 @@ def confirm(args: argparse.Namespace) -> None:
         clean_concepts = clean_concepts_from_data({"concepts": candidates.get("candidates", {})})
         if not clean_concepts:
             raise RuntimeError("no clean concepts available for confirmation")
-        selection_file = resolve_path(args.selection, wiki)
-        selection = read_json(selection_file)
-        slugs = selection_slugs(selection)
-        if not slugs:
-            raise SelectionError("confirmation selected zero concepts")
-        duplicates = sorted(slug_value for slug_value, count in {s: slugs.count(s) for s in slugs}.items() if count > 1)
-        if duplicates:
-            raise SelectionError(f"duplicate selected slugs: {duplicates}")
-        unknown = sorted(set(slugs) - set(clean_concepts))
-        if unknown:
-            raise SelectionError(f"selected slugs are not clean Phase 4 candidates: {unknown}")
-        dirty = sorted(slug_value for slug_value in slugs if not latex_slug_filter.is_clean_slug(slug_value))
-        if dirty:
-            raise SelectionError(f"selected slugs failed LaTeX/artifact filter: {dirty}")
-        if not args.allow_flagged_duplicates:
-            selected_set = set(slugs)
-            flags = candidates.get("duplicate_flags", [])
-            both_selected = [f for f in flags if f.get("kind") == "in-batch" and len(selected_set & set(f.get("slugs", []))) > 1]
-            vs_existing = [f for f in flags if f.get("kind") == "vs-existing" and selected_set & set(f.get("slugs", []))]
-            if both_selected or vs_existing:
-                details = [f"{'+'.join(f['slugs'])} ({f['reason']})" for f in both_selected]
-                details += [f"{f['slugs'][0]} vs existing {','.join(f['existing'])} ({f['reason']})" for f in vs_existing]
-                raise SelectionError(
-                    "selection includes duplicate-flagged slugs — pick one per flagged group, or rerun with "
-                    f"--allow-flagged-duplicates for an intentional override: {details}"
-                )
-
+        try:
+            slugs = selected_slugs(selection_file, clean_concepts, candidates, args.allow_flagged_duplicates)
+        except SelectionError as exc:
+            scoring_report["selection_error"] = {"reason": str(exc), "selection_file": rel(selection_file, wiki), "generated_at": utc_now()}
+            write_json(scoring_report_path(wiki, slug), scoring_report)
+            raise
+        scoring_report.pop("selection_error", None)
         selected_concepts = {slug_value: clean_concepts[slug_value] for slug_value in slugs}
         confirmed = {
             "schema_version": 1,
@@ -761,7 +703,7 @@ def confirm(args: argparse.Namespace) -> None:
             "generated_at": utc_now(),
             "generated_by": RUNNER,
             "selection_file": rel(selection_file, wiki),
-            "phase_3_5_gate": phase35_gate,
+            "phase_3_5_gate": run.previous_gate,
             "scoring_report": rel(scoring_report_path(wiki, slug), wiki),
             "candidate_json": rel(candidates_json_path(wiki, slug), wiki),
             "selected_count": len(selected_concepts),
@@ -785,11 +727,8 @@ def confirm(args: argparse.Namespace) -> None:
         scoring_report["master_confirmed"] = rel(confirmed_path(wiki, slug), wiki)
         scoring_report["selected_count"] = len(selected_concepts)
         write_json(scoring_report_path(wiki, slug), scoring_report)
-        phase4_gate = write_gate(
-            wiki,
-            slug,
+        gate = run.passed(
             "4",
-            "PASS",
             {
                 "scoring_report": rel(scoring_report_path(wiki, slug), wiki),
                 "confirmation": rel(confirmation_path(wiki, slug), wiki),
@@ -799,42 +738,24 @@ def confirm(args: argparse.Namespace) -> None:
                 "blockid_marker": rel(blockid_marker_path(wiki, slug), wiki),
             },
         )
-        gates["4"] = rel(phase4_gate, wiki)
-        if "4" not in completed:
-            completed.append("4")
-        write_state(wiki, slug, "READY_FOR_5", "4", completed, gates)
-    except Exception as exc:
-        if not gates:
-            try:
-                state = load_state(wiki, slug)
-                gates.update({str(k): str(v) for k, v in state.get("gates", {}).items()})
-                completed = [str(x) for x in state.get("completed_phases", [])]
-            except Exception:
-                pass
-        fail_gate = write_gate(wiki, slug, "4", "FAIL", {"reason": str(exc), "stage": "confirm", "scoring_report": rel(scoring_report_path(wiki, slug), wiki)})
-        gates["4"] = rel(fail_gate, wiki)
-        if isinstance(exc, SelectionError):
-            # Recoverable: the candidate list is still valid — fix the
-            # selection JSON and rerun --confirm. The FAIL gate above still
-            # blocks Phase 5 until a confirmation passes.
-            write_state(wiki, slug, "AWAITING_USER_CONFIRMATION", "4", completed, gates)
-        else:
-            write_state(wiki, slug, "FAILED", "4", completed, gates)
-        print(f"ERROR: {exc}", file=sys.stderr)
-        raise SystemExit(2)
+        return {
+            "status": "PASS",
+            "slug": slug,
+            "phase_4_gate": gate,
+            "confirmation": rel(confirmation_path(wiki, slug), wiki),
+            "master_confirmed": rel(confirmed_path(wiki, slug), wiki),
+            "selected_count": len(selected_concepts),
+        }
 
-    print(
-        json.dumps(
-            {
-                "status": "PASS",
-                "slug": slug,
-                "phase_4_gate": gates["4"],
-                "confirmation": rel(confirmation_path(wiki, slug), wiki),
-                "master_confirmed": rel(confirmed_path(wiki, slug), wiki),
-                "selected_count": len(selected_concepts),
-            },
-            indent=2,
-        )
+    return run_phase(
+        "4",
+        wiki,
+        slug,
+        work,
+        admit=frozenset({"AWAITING_USER_CONFIRMATION"}),
+        report_path=scoring_report_path(wiki, slug),
+        report_key="scoring_report",
+        fail_fields={"stage": "confirm"},
     )
 
 
@@ -867,10 +788,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    if args.confirm:
-        confirm(args)
-    else:
-        prepare(args)
+    print(json.dumps(confirm(args) if args.confirm else prepare(args), indent=2))
 
 
 if __name__ == "__main__":
