@@ -644,6 +644,18 @@ def run_firecrawl_fallback_glm(
             if proc.returncode != 0 or not valid_ocr_result(out_json):
                 raise RuntimeError(f"GLM fallback failed for source pages {source_pages}")
         data = load_json(out_json)
+        if api_called:
+            tokens_in, tokens_out, model = ocr_usage(data)
+            record_cost(
+                wiki,
+                slug,
+                "1",
+                "glm-ocr-api",
+                model,
+                tokens_in=tokens_in,
+                tokens_out=tokens_out,
+                pages=len(source_pages),
+            )
         map_fallback_response_pages(data, source_pages)
         urls = collect_image_urls(data)
         url_map, downloaded, asset_failures = download_assets(
@@ -660,18 +672,6 @@ def run_firecrawl_fallback_glm(
             layouts[source_page] = regions
             markdown[source_page] = fallback_page_markdown(regions)
         write_json(out_json, normalized)
-        if api_called:
-            tokens_in, tokens_out, model = ocr_usage(data)
-            record_cost(
-                wiki,
-                slug,
-                "1",
-                "glm-ocr-api",
-                model,
-                tokens_in=tokens_in,
-                tokens_out=tokens_out,
-                pages=len(source_pages),
-            )
         assets.extend(downloaded)
         records.append(
             {
