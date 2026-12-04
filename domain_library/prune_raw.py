@@ -22,7 +22,6 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
-import sys
 from pathlib import Path
 from domain_library.paths import default_wiki
 
@@ -96,7 +95,14 @@ def main() -> None:
     args = ap.parse_args()
 
     wiki = Path(args.wiki).resolve()
-    slugs = [args.slug] if args.slug else sorted(p.name for p in (wiki / "raw" / "papers").iterdir() if p.is_dir())
+    slugs = [args.slug] if args.slug is not None else sorted(
+        p.name for p in (wiki / "raw" / "papers").iterdir() if p.is_dir()
+    )
+    try:
+        for slug in slugs:
+            pipeline_common.validate_slug(slug)
+    except ValueError as exc:
+        ap.error(f"invalid slug {slug!r}: {exc}")
     rows = [prune_slug(wiki, s, args.apply) for s in slugs]
     total = sum(r["freed_bytes"] for r in rows)
     print(json.dumps({
