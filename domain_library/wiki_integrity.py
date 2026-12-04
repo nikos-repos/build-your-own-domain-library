@@ -47,6 +47,7 @@ _SHORT_ANCHOR_RE = re.compile(r"-(ch\d+-\d+)$")
 OBSIDIAN_EMBED_OPEN_RE = re.compile(r"!\[\[")
 OBSIDIAN_LINK_RE = re.compile(r"!?\[\[[^\]\n]+\]\]")
 OBSIDIAN_BLOCK_ANCHOR_RE = re.compile(r"\^[a-z0-9-]+")
+_OBSIDIAN_BLOCK_DEFINITION_RE = re.compile(r"(?<!\S)\^([A-Za-z0-9-]+)[ \t]*$", re.MULTILINE)
 
 _FRONTMATTER_OPEN = re.compile(r"\A---[ \t]*\r?\n")
 _FRONTMATTER_CLOSE = re.compile(r"^---[ \t]*(?:\r?\n|\Z)", re.MULTILINE)
@@ -292,7 +293,13 @@ class VaultIndex:
             except OSError:
                 text = ""
             if path.parent.name == "chapters" and path.parent.parent.parent == self.wiki / "raw" / "papers":
-                self._anchor_cache[path] = {match["id"] for match in iter_block_definitions(text)}
+                anchors = {match["id"] for match in iter_block_definitions(text)}
+                # Ordinary Obsidian IDs do not use the chapter evidence grammar.
+                anchors.update(
+                    match[1] for match in _OBSIDIAN_BLOCK_DEFINITION_RE.finditer(text)
+                    if not _EVIDENCE_ID_RE.fullmatch(match[1])
+                )
+                self._anchor_cache[path] = anchors
             else:
                 self._anchor_cache[path] = set(re.findall(r"\^([A-Za-z0-9-]+)(?=\s|$)", text))
         return self._anchor_cache[path]
