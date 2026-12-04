@@ -6,6 +6,7 @@
 # Python
 __pycache__/
 *.egg-info/
+build/
 *.py[cod]
 *.pyo
 .pytest_cache/
