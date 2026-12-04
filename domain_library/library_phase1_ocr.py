@@ -15,11 +15,12 @@ import shutil
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from domain_library.common import pipeline_parser
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, urljoin, urlparse
 
 from domain_library.firecrawl_pdf_inspector import PDF_INSPECTOR_SCAN_STRATEGY, inspect_pdf, validate_inspection
 
@@ -47,6 +48,7 @@ def load_runtime_dependencies(wiki: Path) -> None:
 DEFAULT_MAX_BYTES = 45 * 1024 * 1024
 DEFAULT_MAX_PAGES = 100
 DEFAULT_MAX_ASSET_BYTES = 25 * 1024 * 1024
+MAX_ASSET_REDIRECTS = 3
 ASSET_HOST_SUFFIXES = ("bigmodel.cn", "bigmodel.com", "ufileos.com")
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 IMAGE_URL_RE = re.compile(r"https?://[^\s\"'<>)]*", re.IGNORECASE)
@@ -251,8 +253,29 @@ def asset_name(url: str) -> str:
 def validate_asset_url(url: str) -> None:
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower()
-    if parsed.scheme != "https" or not any(host == suffix or host.endswith(f".{suffix}") for suffix in ASSET_HOST_SUFFIXES):
+    # A backslash can make the HTTP client's authority differ from urlparse's.
+    if parsed.scheme != "https" or "\\" in parsed.netloc or not any(
+        host == suffix or host.endswith(f".{suffix}") for suffix in ASSET_HOST_SUFFIXES
+    ):
         raise ValueError(f"crop URL must use HTTPS on an allowed provider host: {url}")
+
+
+@contextmanager
+def _open_asset_response(url: str, timeout: float):
+    """Open a crop response without letting the HTTP client follow redirects.
+
+    @cc [label:security] phase1-crop-redirects
+    Each network hop, including relative redirects, stays on HTTPS provider hosts.
+    """
+    for redirects in range(MAX_ASSET_REDIRECTS + 1):
+        validate_asset_url(url)
+        with requests.get(url, stream=True, timeout=timeout, allow_redirects=False) as resp:
+            if not resp.is_redirect:
+                yield resp
+                return
+            if redirects == MAX_ASSET_REDIRECTS:
+                raise RuntimeError(f"crop URL exceeds {MAX_ASSET_REDIRECTS} redirects")
+            url = urljoin(resp.url, resp.headers["Location"])
 
 
 def download_assets(urls: set[str], images_dir: Path, timeout: float, max_bytes: int = DEFAULT_MAX_ASSET_BYTES, retries: int = 3) -> tuple[dict[str, str], list[dict[str, Any]], list[dict[str, str]]]:
@@ -271,9 +294,7 @@ def download_assets(urls: set[str], images_dir: Path, timeout: float, max_bytes:
             error = ""
             for attempt in range(retries):
                 try:
-                    validate_asset_url(url)
-                    with requests.get(url, stream=True, timeout=timeout) as resp:
-                        validate_asset_url(resp.url)
+                    with _open_asset_response(url, timeout) as resp:
                         if resp.status_code == 429 or 500 <= resp.status_code < 600:
                             raise RuntimeError(f"transient HTTP {resp.status_code}")
                         if resp.status_code != 200:
