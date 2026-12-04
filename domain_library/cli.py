@@ -17,7 +17,7 @@ from domain_library.firecrawl_pdf_inspector import LOPDF_REVISION, PDF_INSPECTOR
 from domain_library.library_phase1_ocr import GLM_OCR_PARSER, PDF_INSPECTOR_PARSER
 from domain_library.library_phase33_dispatch import agent_profile_dir, validate_agent_profiles
 from domain_library.phases import PHASE_IDS, PHASES, previous_pass, rerun_record
-from domain_library.wiki_integrity import build_vault_index, cited_block_ids, iter_block_links, resolve_target, short_anchor
+from domain_library.wiki_integrity import build_vault_index, cited_block_ids, link_targets, resolve_target, short_anchor
 
 RUNNERS = (
     "block_annotator",
@@ -183,7 +183,7 @@ def run_runner(args: argparse.Namespace) -> int:
 
 
 def pages_citing(root: Path, slug: str) -> list[Path]:
-    """Concept pages whose evidence names the slug's block IDs or links into raw/papers/<slug>/."""
+    """Concept pages whose evidence names the slug's block IDs or whose links or embeds point into raw/papers/<slug>/."""
     pages = sorted((root / "concepts").glob("*.md"))
     if not pages:
         return []
@@ -193,8 +193,10 @@ def pages_citing(root: Path, slug: str) -> list[Path]:
     def cites(text: str) -> bool:
         if any(block_id == f"{slug}-{short_anchor(block_id)}" for block_id in cited_block_ids(text)):
             return True
-        for link in iter_block_links(text, include_legacy=True):
-            _status, path = resolve_target(index, link.target)
+        for target in link_targets(text):
+            if Path(target.strip("/")).parts[:3] == ("raw", "papers", slug):
+                return True
+            _status, path = resolve_target(index, target)
             if path is not None and source_dir in path.parents:
                 return True
         return False

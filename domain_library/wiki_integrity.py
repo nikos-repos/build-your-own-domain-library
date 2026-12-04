@@ -140,6 +140,14 @@ def block_embeds(text: str) -> list[str]:
     return [link.anchor for link in iter_evidence_links(text) if link.embed]
 
 
+def link_targets(text: str) -> Iterator[str]:
+    """Note or file target of every Obsidian link and embed, without its heading/block anchor or alias."""
+    for match in OBSIDIAN_LINK_RE.finditer(text):
+        target = match[0].lstrip("!")[2:-2].split("|", 1)[0].split("#", 1)[0].strip()
+        if target:
+            yield target
+
+
 def split_page_frontmatter(text: str) -> tuple[str | None, str]:
     """Split only an opening YAML block with a closing delimiter on its own line."""
     if opening := _FRONTMATTER_OPEN.match(text):
