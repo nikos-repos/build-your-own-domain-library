@@ -18,6 +18,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 from pathlib import Path
 from domain_library.paths import default_wiki
 from typing import Any
@@ -238,10 +239,10 @@ def main() -> None:
     args = ap.parse_args()
     result = resolve(args.slug, Path(args.wiki))
     if args.shell:
-        print(f"export OCR_ENGINE={result['engine']!r}")
-        print(f"export OCR_JSON={result['json_path']!r}")
-        print(f"export OCR_MARKDOWN={result['markdown_path']!r}")
-        print(f"export OCR_IMAGES={result['images_dir']!r}")
+        print(f"export OCR_ENGINE={shlex.quote(result['engine'])}")
+        print(f"export OCR_JSON={shlex.quote(result['json_path'])}")
+        print(f"export OCR_MARKDOWN={shlex.quote(result['markdown_path'])}")
+        print(f"export OCR_IMAGES={shlex.quote(result['images_dir'])}")
     else:
         print(json.dumps(result, indent=2) if args.json else "\n".join(f"{k}={v}" for k, v in result.items()))
 
