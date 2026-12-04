@@ -15,7 +15,7 @@ from domain_library.paths import default_wiki
 from domain_library.common import configured_lanes, gate_path, load_domain_config, load_state, read_json, validate_slug, write_gate, write_state
 from domain_library.firecrawl_pdf_inspector import LOPDF_REVISION, PDF_INSPECTOR_REVISION, PDF_INSPECTOR_SCAN_STRATEGY, pdf_inspector_router_binary
 from domain_library.library_phase33_dispatch import agent_profile_dir, validate_agent_profiles
-from domain_library.phases import PHASE_IDS, PHASES
+from domain_library.phases import PHASE_IDS, PHASES, previous_pass, rerun_record
 
 PDF_INSPECTOR_PARSER = "firecrawl-pdf-inspector"
 GLM_OCR_PARSER = "glm-ocr"
@@ -201,6 +201,21 @@ def rerun(args: argparse.Namespace) -> int:
     phase = args.from_phase
     state = load_state(root, slug)
     start = PHASE_IDS.index(phase)
+    try:
+        previous_pass(root, slug, phase, {str(item) for item in state.get("completed_phases") or []})
+    except (FileNotFoundError, RuntimeError) as exc:
+        print(f"refusing rerun from {phase}: {exc}; rerun from an earlier phase", file=sys.stderr)
+        return 2
+    phase1 = gate_path(root, slug, "1")
+    intake = rerun_record(read_json(phase1)) if phase in ("1", "1.5") and phase1.exists() else {}
+    if intake.get("mode") == "SKIPPED_NON_PDF" and not intake.get("source_pdf"):
+        print(
+            f"refusing rerun from {phase}: {slug} is an HTML article intake from library_add with no source PDF "
+            "to re-parse; rerun from 2.1, or fetch the article again under a new slug with "
+            f"`domain-library run library_add {intake.get('source_url', '<url>')} --slug <new-slug>`",
+            file=sys.stderr,
+        )
+        return 2
     gates = {str(key): str(value) for key, value in (state.get("gates") or {}).items()}
     for stale_phase in PHASE_IDS[start:]:
         path = gate_path(root, slug, stale_phase)

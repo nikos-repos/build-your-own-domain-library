@@ -53,10 +53,14 @@ whose `previous` record passes the same test instead of re-splitting chapters.
 Use `domain-library rerun --slug "$SLUG" --from <phase> --yes` to mark the
 selected phase and later existing gates `STALE`. It preserves every prior gate
 object under `previous`, updates `pipeline-state.json` to the selected
-`READY_FOR_<phase>` state, and never deletes artifacts. `domain-library next`
-accepts `STALE` gates and prints the canonical rebuilding command. Never
-hand-edit a gate or state file; `--force` belongs to individual runner
-overwrite policy and is not required for metadata invalidation.
+`READY_FOR_<phase>` state, and never deletes artifacts. It refuses a phase whose
+predecessor has not passed, and Phases 1/1.5 of an HTML article intake from
+`library_add` (there is no PDF to re-parse). `domain-library next` accepts
+`STALE` gates and prints the canonical rebuilding command; for a `STALE` 3.3 it
+offers `--record` with the existing dispatch result or
+`--prepare --allow-existing-outputs`. Never hand-edit a gate or state file;
+`--force` belongs to individual runner overwrite policy and is not required for
+metadata invalidation.
 
 ## Required smoke tests before approval install
 

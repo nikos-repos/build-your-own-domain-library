@@ -77,7 +77,7 @@ domain-library rerun --slug "$SLUG" --from 3.3 --yes
 domain-library next --slug "$SLUG"
 ```
 
-`rerun` marks only existing gates at and after the selected phase `STALE`, preserves each old gate under `previous`, and moves state back to that phase. it writes metadata only. for phase 2, an unchanged `book_fidelity.md` and optional `chapter-boundaries.json`, with the chapters and manifest still intact, restore the `STALE` 2.1/2.2 gates to `PASS` instead of rewriting chapter artifacts. do not use a runner's `--force` unless its documented overwrite behavior is intended.
+`rerun` marks only existing gates at and after the selected phase `STALE`, preserves each old gate under `previous`, and moves state back to that phase. it writes metadata only, and refuses a phase whose predecessor has not passed. for phase 2, an unchanged `book_fidelity.md` and optional `chapter-boundaries.json`, with the chapters and manifest still intact, restore the `STALE` 2.1/2.2 gates to `PASS` instead of rewriting chapter artifacts. do not use a runner's `--force` unless its documented overwrite behavior is intended.
 
 ## domain library terms
 
