@@ -8,8 +8,8 @@ all-page override. OCR remains part of the default path; the hybrid split
 exists to limit it to the pages that need it.
 
 Usage:
-    python scripts/glm_ocr_cli.py --file-url "URL"
-    python scripts/glm_ocr_cli.py --file-url "URL" --pretty
+    domain-library run glm_ocr --file-url "URL"
+    domain-library run glm_ocr --file-url "URL" --pretty
 """
 
 import argparse
@@ -31,7 +31,7 @@ try:
     import requests
 except ImportError:
     print(
-        "Error: Missing dependency 'requests'. Install with: pip install -r scripts/requirements.txt",
+        "Error: Missing dependency 'requests'. Install with: pip install -r requirements.lock",
         file=sys.stderr,
     )
     sys.exit(2)
@@ -400,13 +400,13 @@ def main():
         epilog="""
 Examples:
   # Extract from URL
-  python scripts/glm_ocr_cli.py --file-url "https://example.com/image.jpg"
+  domain-library run glm_ocr --file-url "https://example.com/image.jpg"
 
   # Extract from local file
-  python scripts/glm_ocr_cli.py --file /path/to/image.jpg
+  domain-library run glm_ocr --file /path/to/image.jpg
 
   # Save result to file
-  python scripts/glm_ocr_cli.py --file photo.png --output result.json --pretty
+  domain-library run glm_ocr --file photo.png --output result.json --pretty
 
 Configuration:
   Copy the repository root .env.example to .env and set ZHIPU_API_KEY.

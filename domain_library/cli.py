@@ -29,6 +29,7 @@ RUNNERS = (
     "extraction_units",
     "fidelity_reconstructor",
     "format_pages",
+    "glm_ocr",
     "html_table_converter",
     "image_chapter_mapper",
     "latex_slug_filter",

@@ -52,7 +52,7 @@ is what makes the hybrid cheaper and faster than all-page OCR. Use
 Do not replace the sidecar, expand a fallback range, or accept a response whose
 locally numbered pages do not map exactly to the requested original pages.
 
-For direct GLM calls, execute `python scripts/glm_ocr_cli.py`, display API
+For direct GLM calls, run `domain-library run glm_ocr`, display API
 errors, and do not substitute an undocumented provider.
 
 
@@ -60,19 +60,19 @@ errors, and do not substitute an undocumented provider.
 ### Extract from URL
 
 ```bash
-python scripts/glm_ocr_cli.py --file-url "URL provided by user"
+domain-library run glm_ocr --file-url "URL provided by user"
 ```
 
 ### Extract from Local File
 
 ```bash
-python scripts/glm_ocr_cli.py --file /path/to/image.jpg
+domain-library run glm_ocr --file /path/to/image.jpg
 ```
 
 ### Save result to file (recommended)
 
 ```bash
-python scripts/glm_ocr_cli.py --file-url "URL" --output result.json
+domain-library run glm_ocr --file-url "URL" --output result.json
 ```
 
 ### PDFs over 100 pages / 45 MiB
@@ -90,7 +90,7 @@ Do not treat an existing `ok:false` chunk JSON as complete.
 ## CLI Reference
 
 ```
-python {baseDir}/scripts/glm_ocr_cli.py (--file-url URL | --file PATH) [--output FILE] [--pretty] [--start-page-id N] [--end-page-id N] [--return-crop-images]
+domain-library run glm_ocr (--file-url URL | --file PATH) [--output FILE] [--pretty] [--start-page-id N] [--end-page-id N] [--return-crop-images]
 ```
 
 | Parameter              | Required | Description                                      |

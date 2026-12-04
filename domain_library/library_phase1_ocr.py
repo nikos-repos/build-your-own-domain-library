@@ -45,12 +45,6 @@ def load_runtime_dependencies(wiki: Path) -> None:
     PdfWriter = PdfWriter_mod
 
 DEFAULT_WIKI = Path(os.environ.get("WIKI_PATH", default_wiki()))
-DEFAULT_GLM_CLI = Path(
-    os.environ.get(
-        "GLM_OCR_CLI",
-        str(default_wiki() / "agents" / "orchestrator" / "skills" / "GLM-OCR" / "scripts" / "glm_ocr_cli.py"),
-    )
-)
 DEFAULT_MAX_BYTES = 45 * 1024 * 1024
 DEFAULT_MAX_PAGES = 100
 DEFAULT_MAX_ASSET_BYTES = 25 * 1024 * 1024
@@ -615,7 +609,6 @@ def require_fallback_image_assets(
 
 
 def run_firecrawl_fallback_glm(
-    cli: Path,
     wiki: Path,
     reader: PdfReader,
     chunks_dir: Path,
@@ -647,7 +640,7 @@ def run_firecrawl_fallback_glm(
         api_called = False
         if force or not valid_ocr_result(out_json):
             out_json.unlink(missing_ok=True)
-            proc = run_glm_cli(cli, chunk_pdf, out_json)
+            proc = run_glm_cli(chunk_pdf, out_json)
             api_called = True
             if proc.returncode != 0 or not valid_ocr_result(out_json):
                 raise RuntimeError(f"GLM fallback failed for source pages {source_pages}")
@@ -711,10 +704,11 @@ def run_firecrawl_fallback_glm(
     }
 
 
-def run_glm_cli(cli: Path, pdf: Path, out: Path) -> subprocess.CompletedProcess[str]:
+def run_glm_cli(pdf: Path, out: Path) -> subprocess.CompletedProcess[str]:
     cmd = [
         sys.executable,
-        str(cli),
+        "-m",
+        "domain_library.glm_ocr",
         "--file",
         str(pdf),
         "--return-crop-images",
@@ -774,7 +768,6 @@ def parse_args() -> argparse.Namespace:
         default=PDF_INSPECTOR_PARSER,
         help="PDF parser (default: %(default)s); glm-ocr keeps legacy whole-document OCR",
     )
-    ap.add_argument("--glm-cli", default=str(DEFAULT_GLM_CLI))
     ap.add_argument("--title", default="")
     ap.add_argument("--author", default="")
     ap.add_argument("--force", action="store_true", help="rerun OCR chunks even when existing chunk JSON is valid")
@@ -791,11 +784,8 @@ def main() -> None:
     wiki = Path(args.wiki).resolve()
     slug = validate_slug(args.slug)
     pdf = Path(args.pdf).expanduser().resolve()
-    cli = Path(args.glm_cli).expanduser().resolve()
     if not pdf.exists():
         raise SystemExit(f"source PDF not found: {pdf}")
-    if args.parser == GLM_OCR_PARSER and not cli.exists():
-        raise SystemExit(f"GLM-OCR CLI not found: {cli}")
     raw_root = wiki / "raw" / "papers" / slug
     glm_root = raw_root / "glmocr_output"
     chunks_dir = glm_root / "pdf_chunks"
@@ -858,10 +848,7 @@ def main() -> None:
                 "assets": [],
             }
             if plan["fallback_pages"]:
-                if not cli.exists():
-                    raise FileNotFoundError(f"GLM-OCR CLI not found: {cli}")
                 fallback = run_firecrawl_fallback_glm(
-                    cli,
                     wiki,
                     reader,
                     chunks_dir,
@@ -915,7 +902,7 @@ def main() -> None:
             if args.force or not valid_ocr_result(out_json):
                 if out_json.exists():
                     out_json.unlink()
-                proc = run_glm_cli(cli, chunk_pdf, out_json)
+                proc = run_glm_cli(chunk_pdf, out_json)
                 api_called = True
                 if proc.returncode != 0 or not valid_ocr_result(out_json):
                     failures.append(
