@@ -11,6 +11,7 @@ import argparse
 import json
 import shutil
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from domain_library.common import pipeline_parser
 from typing import Any
 
@@ -19,7 +20,7 @@ from domain_library.chapter_splitter import split_chapters
 from domain_library.chapter_format import discover_units
 
 
-from domain_library.common import gate_path, read_json, rel
+from domain_library.common import gate_path, read_json, rel, write_json
 from domain_library import common as pipeline_common
 from domain_library.phases import Halt, PhaseRun, rerun_record, run_phase
 
@@ -63,9 +64,26 @@ def nonempty_dir(path: Path) -> bool:
     return path.exists() and any(path.iterdir())
 
 
-def remove_existing_output(path: Path) -> None:
-    if path.exists():
-        shutil.rmtree(path)
+def _publish_split(staged_chapters: Path, staged_manifest: Path, chapters_dir: Path, manifest_path: Path) -> None:
+    if chapters_dir.is_symlink():
+        raise ValueError(f"refusing to replace a symlinked chapters directory: {chapters_dir}")
+    # Keep the previous chapters outside staging so cleanup cannot delete
+    # the backup if publication and rollback both fail.
+    staging = staged_chapters.parent
+    backup = staging.with_name(f"{staging.name}.previous")
+    if chapters_dir.exists():
+        chapters_dir.rename(backup)
+    try:
+        staged_chapters.rename(chapters_dir)
+        staged_manifest.replace(manifest_path)
+    except OSError:
+        if not staged_chapters.exists():
+            chapters_dir.rename(staged_chapters)
+        if backup.exists():
+            backup.rename(chapters_dir)
+        raise
+    if backup.exists():
+        shutil.rmtree(backup)
 
 
 def validate_manifest(manifest_path: Path, chapters_dir: Path, slug: str, expected_units: int | None = None) -> dict[str, Any]:
@@ -109,11 +127,18 @@ def parse_expected_units(boundaries_path: Path | None) -> int | None:
     if not boundaries_path or not boundaries_path.exists():
         return None
     data = json.loads(boundaries_path.read_text(encoding="utf-8"))
-    if isinstance(data, dict) and data.get("expected_units") is not None:
+    if not isinstance(data, dict):
+        return None
+    chapters = data.get("chapters")
+    if isinstance(chapters, list):
+        for chapter in chapters:
+            if isinstance(chapter, dict):
+                filename = str(chapter.get("filename", "")).strip()
+                if Path(filename).parent != Path("."):
+                    raise ValueError(f"chapter filename must stay within the chapters directory: {filename}")
+    if data.get("expected_units") is not None:
         return int(data["expected_units"])
-    if isinstance(data, dict) and isinstance(data.get("chapters"), list):
-        return len(data["chapters"])
-    return None
+    return len(chapters) if isinstance(chapters, list) else None
 
 
 def parse_args() -> argparse.Namespace:
@@ -164,25 +189,30 @@ def main() -> None:
             raise FileNotFoundError(f"book_fidelity.md missing or empty: {book_fidelity}")
         if nonempty_dir(chapters_dir) and not args.force:
             raise FileExistsError(f"chapters directory is non-empty; rerun with --force to replace: {chapters_dir}")
-        if args.force:
-            remove_existing_output(chapters_dir)
-
         expected_units = parse_expected_units(boundaries_path)
-        try:
-            manifest = split_chapters(book_fidelity, chapters_dir, slug, boundaries_path, manifest_path, force=False)
-        except RuntimeError as exc:
-            if boundaries_path is not None:
-                raise
-            # Automatic detection failed. Sources without chapter headings (articles,
-            # essays) are expected input, not a pipeline failure: the state stays as
-            # it is so writing chapter-boundaries.json and rerunning just works.
-            raise Halt(
-                f"{exc}\nState unchanged ({run.state.get('status')}). Create "
-                f"raw/papers/{slug}/chapter-boundaries.json with TOC-derived line_start "
-                "entries, then rerun this phase."
-            ) from exc
-        if expected_units is not None and manifest["unit_count"] != expected_units:
-            raise RuntimeError(f"expected {expected_units} units but splitter wrote {manifest['unit_count']}")
+        with TemporaryDirectory(dir=raw_root, prefix=".phase2-") as temp:
+            staging = Path(temp)
+            staged_chapters = staging / chapters_dir.name
+            staged_manifest = staging / manifest_path.name
+            try:
+                manifest = split_chapters(book_fidelity, staged_chapters, slug, boundaries_path)
+            except RuntimeError as exc:
+                if boundaries_path is not None:
+                    raise
+                # Articles without detectable headings need manual boundaries.
+                # Keep the existing state and outputs so the operator can retry.
+                raise Halt(
+                    f"{exc}\nState unchanged ({run.state.get('status')}). Create "
+                    f"raw/papers/{slug}/chapter-boundaries.json with TOC-derived line_start "
+                    "entries, then rerun this phase."
+                ) from exc
+            for chapter in manifest["chapters"]:
+                chapter["file"] = str(Path(chapters_dir.name) / Path(chapter["file"]).name)
+            write_json(staged_manifest, manifest)
+            validation = validate_manifest(staged_manifest, staged_chapters, slug, expected_units)
+            _publish_split(staged_chapters, staged_manifest, chapters_dir, manifest_path)
+        for unit in validation["units"]:
+            unit["chapter_path"] = str(chapters_dir / unit["filename"])
 
         run.passed(
             "2.1",
@@ -195,7 +225,6 @@ def main() -> None:
             },
             inputs=phase_inputs,
         )
-        validation = validate_manifest(manifest_path, chapters_dir, slug, expected_units)
         run.passed(
             "2.2",
             {
