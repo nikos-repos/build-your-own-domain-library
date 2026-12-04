@@ -186,7 +186,6 @@ def map_chapter_images(
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Copy/rebase OCR image refs into chapter-local images directory")
-    ap.add_argument("--slug", required=True, help="Book slug")
     ap.add_argument("--images-dir", required=True, help="Resolved OCR imgs/ directory")
     ap.add_argument("--json-output", required=True, help="Resolved OCR JSON output file")
     ap.add_argument("--chapters-dir", required=True, help="Chapters directory")
