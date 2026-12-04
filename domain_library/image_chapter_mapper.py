@@ -83,13 +83,13 @@ def _reserve_destination(source: Path, target: Path, reservations: dict[Path, Pa
 
     @cc [label:product] chapter-image-collisions
     Different assets cannot replace each other because their basenames match.
-    An existing destination can be reused when it already has the wanted bytes.
+    Reservations and existing destinations can be reused when their bytes match.
     """
     for suffix in count(1):
         candidate = target if suffix == 1 else target.with_name(f"{target.stem}-{suffix}{target.suffix}")
         reserved = reservations.get(candidate)
         if reserved is not None:
-            if reserved == source:
+            if reserved == source or filecmp.cmp(source, reserved, shallow=False):
                 return candidate, False
             continue
         if candidate.is_symlink() and candidate.resolve() != source:
