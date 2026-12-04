@@ -12,8 +12,8 @@ use std::fmt;
 use std::path::Path;
 use visual_resources::image_xobject_pages;
 
-const PDF_INSPECTOR_REVISION: &str = "20f24d1f8d4ade4f76224ef7c930c83f4423390a";
-const LOPDF_REVISION: &str = "7a05512d831415b1f2b1ce522391d6beab8a1284";
+const PDF_INSPECTOR_REVISION: &str = env!("PDF_INSPECTOR_REVISION");
+const LOPDF_REVISION: &str = env!("LOPDF_REVISION");
 const SCAN_STRATEGY: &str = "full";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
