@@ -21,7 +21,7 @@ from domain_library.chapter_format import discover_units
 
 from domain_library.common import gate_path, read_json, rel
 from domain_library import common as pipeline_common
-from domain_library.phases import Halt, PhaseRun, run_phase
+from domain_library.phases import Halt, PhaseRun, rerun_record, run_phase
 
 # Gate fields write_gate sets itself; a restored PASS record keeps everything else.
 GATE_METADATA = ("phase", "status", "slug", "generated_at", "input_fingerprints")
@@ -47,9 +47,8 @@ def unchanged_records(wiki: Path, slug: str, inputs: list[Path], chapters_dir: P
         path = gate_path(wiki, slug, phase)
         if not path.exists():
             return {}
-        record = gate = read_json(path)
-        while record.get("status") == "STALE" and isinstance(record.get("previous"), dict):
-            record = record["previous"]
+        gate = read_json(path)
+        record = rerun_record(gate)
         if record.get("status") != "PASS" or record.get("input_fingerprints") != fingerprints:
             return {}
         records[phase] = (str(gate.get("status")), record)

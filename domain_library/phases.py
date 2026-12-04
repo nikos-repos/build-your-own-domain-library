@@ -26,6 +26,7 @@ class Phase:
     runner: str  # module under domain_library that runs the phase
     ready: str  # pipeline-state status that admits the phase
     next_args: str = ""  # appended to `domain-library run <runner> --slug <slug>` by `next`; may use {slug}
+    rerun_args: str = ""  # replaces next_args while the phase's own gate is STALE from `domain-library rerun`
 
 
 # The commands mirror agents/orchestrator/skills/domain-library-ingest-pipeline/SKILL.md
@@ -48,6 +49,10 @@ PHASES = (
         "  then: dispatch specialist agents per agents/orchestrator/skills/domain-library-ingest-pipeline/references/specialist-dispatch-protocol.md\n"
         "  then: domain-library run library_phase33_dispatch --slug {slug} --record "
         "--dispatch-result _meta/extractions/{slug}/dispatch-result.json",
+        " --record --dispatch-result _meta/extractions/{slug}/dispatch-result.json\n"
+        "  re-records the existing dispatch result and specialist outputs; Phase 3.4 re-verifies them.\n"
+        "  To dispatch the specialists again instead: domain-library run library_phase33_dispatch --slug {slug} "
+        "--prepare --allow-existing-outputs, then dispatch and --record as usual.",
     ),
     Phase("3.4", "library_phase34_verify", "READY_FOR_3.4"),
     Phase("3.5", "library_phase35_presentations", "READY_FOR_3.5"),
@@ -59,6 +64,31 @@ PHASE_IDS = tuple(phase.id for phase in PHASES)
 PHASE_BY_READY = {phase.ready: phase for phase in PHASES}
 # READY_FOR_2 predates the 2.1/2.2 split; phase 2 still admits it.
 PHASE_BY_READY["READY_FOR_2"] = PHASE_BY_READY["READY_FOR_2.1"]
+
+
+def rerun_record(gate: dict[str, Any]) -> dict[str, Any]:
+    """The record a `domain-library rerun` STALE gate superseded, or the gate itself when it is not STALE."""
+    while gate.get("status") == "STALE" and isinstance(gate.get("previous"), dict):
+        gate = gate["previous"]
+    return gate
+
+
+def previous_pass(wiki: Path, slug: str, phase_id: str, completed: set[str]) -> dict[str, Any]:
+    """The PASS gate of the row before `phase_id` ({} for the first row); raises unless that phase passed."""
+    index = PHASE_IDS.index(phase_id)
+    if not index:
+        return {}
+    previous = PHASE_IDS[index - 1]
+    path = gate_path(wiki, slug, previous)
+    if not path.exists():
+        raise FileNotFoundError(f"Phase {previous} gate not found: {path}")
+    gate = read_json(path)
+    if gate.get("status") != "PASS":
+        raise RuntimeError(f"Phase {previous} gate is not PASS: {path}")
+    if previous not in completed:
+        raise RuntimeError(f"pipeline-state.json does not mark Phase {previous} complete")
+    return gate
+
 
 # Statuses outside the READY sequence and the guidance `next` prints for each.
 # Templates may use {slug}, and {phase} for the state's current_phase.
@@ -131,17 +161,7 @@ class PhaseRun:
     def admit(self) -> None:
         self.state = state = load_state(self.wiki, self.slug)
         first = self.phases[0]
-        index = PHASES.index(first)
-        if index:
-            previous = PHASES[index - 1].id
-            path = gate_path(self.wiki, self.slug, previous)
-            if not path.exists():
-                raise FileNotFoundError(f"Phase {previous} gate not found: {path}")
-            self.previous_gate = read_json(path)
-            if self.previous_gate.get("status") != "PASS":
-                raise RuntimeError(f"Phase {previous} gate is not PASS: {path}")
-            if previous not in {str(x) for x in state.get("completed_phases", [])}:
-                raise RuntimeError(f"pipeline-state.json does not mark Phase {previous} complete")
+        self.previous_gate = previous_pass(self.wiki, self.slug, first.id, {str(x) for x in state.get("completed_phases", [])})
         status = state.get("status")
         admitted = {ready for ready, phase in PHASE_BY_READY.items() if phase in self.phases}
         admitted.add(status_after(self.phases[-1].id))

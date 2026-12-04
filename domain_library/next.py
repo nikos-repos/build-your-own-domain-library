@@ -21,26 +21,46 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import sys
 from pathlib import Path
 
-from domain_library.common import pipeline_parser, validate_slug
-from domain_library.phases import PHASE_BY_READY, STATUS_GUIDANCE
+from domain_library.common import pipeline_parser, read_json, validate_slug
+from domain_library.phases import PHASE_BY_READY, STATUS_GUIDANCE, rerun_record
 
-GATE_READY_STATUSES = {"PASS", "AWAITING_USER_CONFIRMATION", "STALE"}
+
+def expected_gate_status(gate_status: object, gate_phase: str, status: str, current_phase: str) -> bool:
+    """Whether a gate's status is consistent with the slug's state.
+
+    PASS and STALE gates are always consistent. Only the current phase may hold a
+    FAIL gate (under FAILED, or IN_PROGRESS after a retry began) or an
+    AWAITING_USER_CONFIRMATION gate (under that same status).
+    """
+    if gate_status in ("PASS", "STALE"):
+        return True
+    if gate_phase != current_phase:
+        return False
+    if gate_status == "FAIL":
+        return status in ("FAILED", "IN_PROGRESS")
+    return gate_status == status == "AWAITING_USER_CONFIRMATION"
 
 
 def phase_one_rerun_command(root: Path, slug: str) -> str:
     path = root / "gates" / "phase-1.json"
     if not path.exists():
         return "BLOCKED. Phase 1 gate is missing; source PDF path is unavailable."
-    gate = json.loads(path.read_text(encoding="utf-8"))
-    while isinstance(gate, dict) and "source_pdf" not in gate and isinstance(gate.get("previous"), dict):
-        gate = gate["previous"]
-    source_pdf = gate.get("source_pdf") if isinstance(gate, dict) else None
+    try:
+        gate = rerun_record(read_json(path))
+    except ValueError as exc:
+        return f"BLOCKED. Phase 1 gate is unreadable: {exc}"
+    source_pdf = gate.get("source_pdf")
     if not source_pdf:
         return "BLOCKED. Phase 1 gate does not record a source PDF path."
-    return f"domain-library start --slug {slug} --pdf {source_pdf}"
+    command = ["domain-library", "start", "--slug", slug, "--pdf", str(source_pdf)]
+    for flag in ("parser", "title", "author"):
+        if gate.get(flag):
+            command += [f"--{flag}", str(gate[flag])]
+    return shlex.join(command)
 
 
 def inspect(wiki: Path, slug: str) -> dict:
@@ -58,13 +78,14 @@ def inspect(wiki: Path, slug: str) -> dict:
         return out
 
     try:
-        state = json.loads(state_file.read_text(encoding="utf-8"))
+        state = read_json(state_file)
     except Exception as exc:  # corrupt state is drift, not a guess
         out["status"] = "CORRUPT_STATE"
         out["drift"].append(f"pipeline-state.json unreadable: {exc}")
         return out
 
     status = state.get("status", "")
+    current_phase = str(state.get("current_phase"))
     out["status"] = status
     out["current_phase"] = state.get("current_phase")
     out["updated_at"] = state.get("updated_at")
@@ -94,7 +115,7 @@ def inspect(wiki: Path, slug: str) -> dict:
         try:
             gate_path = (wiki / str(path_value)).resolve()
             gate_path.relative_to(wiki.resolve())
-            gate = json.loads(gate_path.read_text(encoding="utf-8"))
+            gate = read_json(gate_path)
         except FileNotFoundError:
             out["drift"].append(f"state records missing gate for phase {phase}: {path_value}")
             continue
@@ -103,24 +124,26 @@ def inspect(wiki: Path, slug: str) -> dict:
             continue
         if str(gate.get("phase")) != str(phase):
             out["drift"].append(f"phase {phase}: gate file declares phase {gate.get('phase')!r}")
-        if gate.get("status") not in GATE_READY_STATUSES:
+        if not expected_gate_status(gate.get("status"), str(phase), status, current_phase):
             out["drift"].append(f"phase {phase}: recorded gate status is {gate.get('status')!r}")
         disk = on_disk.get(str(phase))
         if not disk or disk["path"].resolve() != gate_path:
             out["drift"].append(f"phase {phase}: recorded gate path does not match gates/phase-{phase}.json")
     for phase in sorted(set(on_disk) - {str(p) for p in recorded}):
         out["drift"].append(f"unrecorded gate file: gates/phase-{phase}.json")
-    bad = [phase for phase, gate in on_disk.items() if gate["status"] not in GATE_READY_STATUSES]
-    if bad and status not in ("FAILED", "IN_PROGRESS"):
-        out["drift"].append(f"non-PASS gate(s) {bad} under a ready status — a phase failed after state advanced")
+    bad = [phase for phase, gate in on_disk.items() if not expected_gate_status(gate["status"], phase, status, current_phase)]
+    if bad:
+        out["drift"].append(f"non-PASS gate(s) {bad} that status {status} at phase {current_phase} does not explain — a phase failed after state advanced")
 
-    phase = PHASE_BY_READY.get(status)
+    phase = PHASE_BY_READY.get(status) if isinstance(status, str) else None
     if phase and phase.id in ("1", "1.5"):
         out["next"] = phase_one_rerun_command(root, slug)
     elif phase:
-        out["next"] = f"domain-library run {phase.runner} --slug {slug}" + phase.next_args.format(slug=slug)
-    elif status in STATUS_GUIDANCE:
-        out["next"] = STATUS_GUIDANCE[status].format(slug=slug, phase=state.get("current_phase"))
+        stale = phase.rerun_args and on_disk.get(phase.id, {}).get("status") == "STALE"
+        args = phase.rerun_args if stale else phase.next_args
+        out["next"] = f"domain-library run {phase.runner} --slug {slug}" + args.format(slug=slug)
+    elif isinstance(status, str) and status in STATUS_GUIDANCE:
+        out["next"] = STATUS_GUIDANCE[status].format(slug=slug, phase=current_phase)
     else:
         out["drift"].append(f"unknown status {status!r} — not in the canonical state machine")
     return out
@@ -167,7 +190,7 @@ def main() -> int:
         print(json.dumps(results if args.all else results[0], indent=2))
     else:
         print("\n\n".join(render(r) for r in results))
-    return 2 if any(r["drift"] for r in results) else 0
+    return 2 if any(r["drift"] or r["status"] == "FAILED" for r in results) else 0
 
 
 if __name__ == "__main__":
