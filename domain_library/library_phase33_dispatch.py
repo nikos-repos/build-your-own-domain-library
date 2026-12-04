@@ -289,30 +289,26 @@ def agent_invocation_payload(task: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def chapter_task_payload_batches(tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    chapters: dict[str, list[dict[str, Any]]] = {}
-    order: list[str] = []
+def chapter_task_payload_batches(tasks: list[dict[str, Any]], batch_size: int) -> list[dict[str, Any]]:
+    """Group tasks by chapter, then split each chapter into batches of at most `batch_size` tasks."""
+    chapters: dict[int, list[dict[str, Any]]] = {}
     for task in tasks:
-        chapter = str(task["chapter"])
-        if chapter not in chapters:
-            chapters[chapter] = []
-            order.append(chapter)
-        chapters[chapter].append(task)
+        chapters.setdefault(int(task["chapter"]), []).append(task)
     batches: list[dict[str, Any]] = []
-    for index, chapter in enumerate(order, start=1):
-        chunk = chapters[chapter]
-        unit_ids = sorted({str(task["unit_id"]) for task in chunk})
-        batches.append(
-            {
-                "batch": index,
-                "batch_id": f"chapter-{int(chapter):02d}",
-                "chapter": int(chapter),
-                "unit_ids": unit_ids,
-                "task_count": len(chunk),
-                "task_ids": [str(task["id"]) for task in chunk],
-                "agent_invocations": [agent_invocation_payload(task) for task in chunk],
-            }
-        )
+    for chapter, chapter_tasks in chapters.items():
+        chunks = [chapter_tasks[start : start + batch_size] for start in range(0, len(chapter_tasks), batch_size)]
+        for part, chunk in enumerate(chunks, start=1):
+            batches.append(
+                {
+                    "batch": len(batches) + 1,
+                    "batch_id": f"chapter-{chapter:02d}" if len(chunks) == 1 else f"chapter-{chapter:02d}-batch-{part}",
+                    "chapter": chapter,
+                    "unit_ids": sorted({str(task["unit_id"]) for task in chunk}),
+                    "task_count": len(chunk),
+                    "task_ids": [str(task["id"]) for task in chunk],
+                    "agent_invocations": [agent_invocation_payload(task) for task in chunk],
+                }
+            )
     return batches
 
 
@@ -333,7 +329,7 @@ def build_prepare_payload(
     for item in tasks:
         task_ids.setdefault(item["unit_id"], {})[item["lane"]] = item["id"]
     context = task_tool_context(wiki, slug)
-    chapter_batches = chapter_task_payload_batches(tasks)
+    chapter_batches = chapter_task_payload_batches(tasks, batch_size)
     dispatch_model = "runtime-native-subagents"
     lane_specs = {lane: {k: v for k, v in spec.items() if k != "schema_output_suffix"} for lane, spec in lanes.items()}
     return {
