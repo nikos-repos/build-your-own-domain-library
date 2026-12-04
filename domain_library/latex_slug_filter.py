@@ -21,11 +21,10 @@ from domain_library.common import write_json
 
 def is_clean_slug(slug: str) -> bool:
     """Return True if slug is not a LaTeX artifact."""
-    if re.search(r'[{}\\$<>]|operatorname|quad|overline|stdtdbtdtd|^\d', slug):
-        return False
-    if len(slug) < 3:
-        return False
-    return True
+    return len(slug) >= 3 and not re.search(
+        r'[{}\\$<>]|^\d|(?:^|-)(?:operatorname|quad|overline|stdtdbtdtd)(?=-|\Z)',
+        slug,
+    )
 
 
 def filter_slugs(input_path: Path, output_path: Path) -> dict:
