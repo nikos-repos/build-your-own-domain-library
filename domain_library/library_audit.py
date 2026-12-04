@@ -712,7 +712,7 @@ class LibraryAudit:
     # Wiki integrity checks (whole-vault invariants)
     # ------------------------------------------------------------------
     def check_wi47_embed_resolution(self):
-        check = self.add_check("WI-47", "Every block embed/link in concepts/ resolves in the vault", "Wiki Integrity")
+        check = self.add_check("WI-47", "Block embeds/links resolve; chapter links use canonical paths", "Wiki Integrity")
         pages = sorted(self.concepts_dir.glob("*.md")) if self.concepts_dir.exists() else []
         if not pages:
             check.fail("no concept pages found")
@@ -723,7 +723,10 @@ class LibraryAudit:
             samples = []
             for row in report["files"]:
                 samples.extend(f"{row['file']}: {f['raw']} [{f['status']}]" for f in row["dead_findings"][:2])
-            check.fail(f"{report['dead_links']} dead links in {report['files_with_dead_links']} pages; e.g. {'; '.join(samples[:5])}")
+            detail = f"{report['dead_links']} dead links in {report['files_with_dead_links']} pages; e.g. {'; '.join(samples[:5])}"
+            if report["status_totals"].get("noncanonical_target"):
+                detail += ". Repair chapter targets from the vault root: domain-library run repair_embeds --wiki . --apply"
+            check.fail(detail)
         else:
             check.ok(f"{report['links_checked']} block links across {report['files_checked']} pages all resolve")
 

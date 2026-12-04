@@ -135,8 +135,8 @@ When a new claim contradicts an existing one:
 
 ## Embeddings & Evidence Links.
 
-Every block embed and block link must resolve in Obsidian. The target is the **vault-absolute path of the chapter file that owns the block**,
-without the `.md` extension:
+Every block embed and block link must resolve in Obsidian. For a link to a chapter,
+use the **vault-absolute path of the chapter file that owns the block** without the `.md` extension:
 
 ```markdown
 > ![[raw/papers/<book-slug>/chapters/<chapter-file>#^<block-id>]]
@@ -146,7 +146,8 @@ without the `.md` extension:
 Rules enforced by `wiki_integrity.py`
 
 - Never target `source`, the bare book slug, a unit id (`ch08`, `ch10-part01`),
-  or a partial path. None of these resolve.
+  a bare chapter filename, or a partial chapter path. These are invalid for
+  evidence links even if Obsidian can resolve them.
 - Block IDs are copied exactly, with no surrounding square brackets.
 - Non-embed links in Relations should carry a short alias (`|^ch10-0400`)
   for human readability. Actual embeds need no alias.

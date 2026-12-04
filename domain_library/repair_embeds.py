@@ -11,12 +11,12 @@ Handles every malformation class produced by earlier pipeline generations:
    partial paths, `.md`-suffixed targets      any non-canonical target
 
 The owning chapter file is looked up by scanning `raw/papers/*/chapters/*.md`
-for `^id` anchors. IDs whose anchor exists nowhere are rewritten to inline
-code (`` `^id` `` *(unresolved source block)*) so no dead wikilink remains —
-explicitly visible rather than silently broken.
+for `^id` anchors. Unresolved evidence IDs are rendered as inline code
+(`` `^id` `` *(unresolved source block)*). Ordinary links to other notes
+are left unchanged.
 
-Non-embed links get a human-readable alias `|^chNN-NNNN` (Obsidian shows the
-alias instead of the long path). Embeds render content, so no alias.
+Non-embed evidence links get a short alias `|^chNN-NNNN` when none is present.
+Evidence embeds render content, so they need no alias.
 
 Usage:
     domain-library run repair_embeds --wiki . --pages 'concepts/*.md'            # dry run
@@ -30,7 +30,15 @@ from pathlib import Path
 from domain_library.chapter_format import iter_block_definitions
 from domain_library.common import pipeline_parser, write_json
 
-from domain_library.wiki_integrity import iter_block_links, render_block_link, short_anchor, vault_ref
+from domain_library.wiki_integrity import (
+    VaultIndex,
+    build_vault_index,
+    iter_block_links,
+    render_block_link,
+    resolve_target,
+    short_anchor,
+    vault_ref,
+)
 
 
 def build_block_map(wiki: Path) -> dict[str, str]:
@@ -46,17 +54,32 @@ def build_block_map(wiki: Path) -> dict[str, str]:
     return refs
 
 
-def repair_text(text: str, refs: dict[str, str], stats: Counter, unresolved: Counter) -> str:
+def repair_text(text: str, index: VaultIndex, refs: dict[str, str], stats: Counter, unresolved: Counter) -> str:
     parts = []
     cursor = 0
     for link in iter_block_links(text, include_legacy=True):
+        evidence = link.is_evidence or bool(link.malformation)
         ref = refs.get(link.anchor)
+        if not link.malformation:
+            _, path = resolve_target(index, link.target)
+            if path is not None:
+                if index.is_chapter(path):
+                    if ".orig." not in path.name:
+                        target = vault_ref(path, index.wiki)
+                        if not evidence or ref == target or link.anchor in index.anchors(path):
+                            ref = target
+                elif not evidence or link.anchor in index.anchors(path):
+                    continue
         if ref is None:
+            if not evidence:
+                continue
             unresolved[link.anchor] += 1
             stats["unresolved_to_code"] += 1
             repaired = f"`^{link.anchor}` *(unresolved source block)*"
         else:
-            alias = None if link.embed else link.alias or f"^{short_anchor(link.anchor)}"
+            alias = link.alias
+            if evidence:
+                alias = None if link.embed else alias or f"^{short_anchor(link.anchor)}"
             repaired = render_block_link(ref, link.anchor, embed=link.embed, alias=alias)
             stats["already_canonical" if repaired == link.raw else "rewritten"] += 1
         parts.extend((text[cursor:link.start], repaired))
@@ -75,6 +98,7 @@ def main() -> None:
     args = ap.parse_args()
 
     wiki = args.wiki
+    index = build_vault_index(wiki)
     refs = build_block_map(wiki)
     stats: Counter = Counter()
     unresolved: Counter = Counter()
@@ -85,7 +109,7 @@ def main() -> None:
 
     for f in sorted(files):
         original = f.read_text(encoding="utf-8", errors="replace")
-        repaired = repair_text(original, refs, stats, unresolved)
+        repaired = repair_text(original, index, refs, stats, unresolved)
         if repaired != original:
             changed_files += 1
             if args.apply:

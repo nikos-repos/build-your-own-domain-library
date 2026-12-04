@@ -393,7 +393,7 @@ def test_integrity_detects_malformed_forms(tmp: Path) -> None:
     assert statuses == {"malformed_bracket_anchor", "malformed_anchorless_id"}
 
 
-def test_integrity_suffix_match_and_basename(tmp: Path) -> None:
+def test_integrity_rejects_partial_and_bare_chapter_targets(tmp: Path) -> None:
     wiki = integrity_fixture(tmp)
     index = wiki_integrity.build_vault_index(wiki)
     findings = wiki_integrity.check_text(
@@ -401,7 +401,7 @@ def test_integrity_suffix_match_and_basename(tmp: Path) -> None:
         "![[book-x/chapters/ch-01-intro#^book-x-ch01-0001]]\n"
         "[[ch-01-intro#^book-x-ch01-0002|^ch01-0002]]\n",
     )
-    assert [f["status"] for f in findings] == ["suffix_match", "ok"]
+    assert [f["status"] for f in findings] == ["noncanonical_target", "noncanonical_target"]
     assert findings[1]["embed"] is False
 
 

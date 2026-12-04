@@ -13,13 +13,13 @@ Used as a library by library_phase5_pages.py / library_phase34_verify.py /
 library_audit.py, and as a CLI for whole-wiki reports.
 
 Resolution semantics (conservative subset of Obsidian's):
-- target containing `/` -> vault-absolute path (with or without `.md`);
-  a unique path-suffix match is reported as `suffix_match` (resolvable in
-  Obsidian, but non-canonical — the repair tool rewrites these).
-- bare target -> unique basename match; multiple matches -> `target_ambiguous`.
+- Targets containing `/` resolve by exact vault path or unique path suffix.
+- Bare targets resolve by unique basename.
+- Chapter targets must match the vault path without `.md`. Other notes may
+  use a bare name or a unique suffix (`suffix_match`).
 
-Statuses: ok | suffix_match | target_missing | target_ambiguous |
-anchor_missing | malformed_bracket_anchor | malformed_anchorless_id
+Statuses: ok | suffix_match | noncanonical_target | target_missing |
+target_ambiguous | anchor_missing | malformed_bracket_anchor | malformed_anchorless_id
 """
 from __future__ import annotations
 
@@ -62,6 +62,7 @@ SKIP_TOP_LEVEL = {"_legacy"}
 DEAD_STATUSES = {
     "target_missing",
     "target_ambiguous",
+    "noncanonical_target",
     "anchor_missing",
     "malformed_bracket_anchor",
     "malformed_anchorless_id",
@@ -78,6 +79,10 @@ class BlockLink:
     embed: bool
     alias: str | None
     malformation: str = ""
+
+    @property
+    def is_evidence(self) -> bool:
+        return _EVIDENCE_ID_RE.fullmatch(self.anchor) is not None
 
 
 def iter_block_links(text: str, *, include_legacy: bool = False) -> Iterator[BlockLink]:
@@ -120,7 +125,7 @@ def cited_block_ids(text: str) -> list[str]:
     cursor = 0
     for link in iter_block_links(text, include_legacy=True):
         ids.extend(_CITATION_RE.findall(text, cursor, link.start))
-        if _EVIDENCE_ID_RE.fullmatch(link.anchor):
+        if link.is_evidence:
             ids.append(link.anchor)
         cursor = link.end
     ids.extend(_CITATION_RE.findall(text, cursor))
@@ -128,7 +133,7 @@ def cited_block_ids(text: str) -> list[str]:
 
 
 def iter_evidence_links(text: str) -> Iterator[BlockLink]:
-    return (link for link in iter_block_links(text) if _EVIDENCE_ID_RE.fullmatch(link.anchor))
+    return (link for link in iter_block_links(text) if link.is_evidence)
 
 
 def block_embeds(text: str) -> list[str]:
@@ -286,13 +291,16 @@ class VaultIndex:
     _anchor_cache: dict[Path, set[str]] = field(default_factory=dict)
     _anchor_owner_cache: dict[str, list[Path]] | None = None
 
+    def is_chapter(self, path: Path) -> bool:
+        return path.parent.name == "chapters" and path.parent.parent.parent == self.wiki / "raw" / "papers"
+
     def anchors(self, path: Path) -> set[str]:
         if path not in self._anchor_cache:
             try:
                 text = path.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 text = ""
-            if path.parent.name == "chapters" and path.parent.parent.parent == self.wiki / "raw" / "papers":
+            if self.is_chapter(path):
                 anchors = {match["id"] for match in iter_block_definitions(text)}
                 # Ordinary Obsidian IDs do not use the chapter evidence grammar.
                 anchors.update(
@@ -344,21 +352,18 @@ def resolve_target(index: VaultIndex, target: str) -> tuple[str, Path | None]:
     name = target.strip()
     if name.endswith(".md"):
         name = name[: -len(".md")]
+    note = Path(name)
+    if note.is_absolute() or ".." in note.parts:
+        return "target_missing", None
+    matches = index.by_stem.get(note.name, [])
     if "/" in name:
         exact = index.wiki / (name + ".md")
-        if exact.exists():
+        if exact.is_file():
             return "ok", exact
-        suffix = name + ".md"
-        matches = [
-            p
-            for paths in index.by_stem.values()
-            for p in paths
-            if str(p.relative_to(index.wiki)).replace("\\", "/").endswith(suffix)
-        ]
+        matches = [p for p in matches if p.as_posix().endswith(f"/{name}.md")]
         if len(matches) == 1:
             return "suffix_match", matches[0]
         return ("target_ambiguous", None) if matches else ("target_missing", None)
-    matches = index.by_stem.get(Path(name).name, [])
     if len(matches) == 1:
         return "ok", matches[0]
     if len(matches) > 1:
@@ -367,15 +372,25 @@ def resolve_target(index: VaultIndex, target: str) -> tuple[str, Path | None]:
 
 
 def check_text(index: VaultIndex, text: str) -> list[dict]:
-    """All block-link findings in a markdown text."""
+    """All block-link findings in a markdown text.
+
+    @cc [label:product] canonical-chapter-link-target
+    Chapter block links and embeds must target the vault-relative chapter
+    path without .md, even if a short target resolves uniquely.
+    """
     findings: list[dict] = []
     for link in iter_block_links(text, include_legacy=True):
         path = None
+        resolved = ""
         status = link.malformation
         if not status:
             status, path = resolve_target(index, link.target)
-            if path is not None and link.anchor not in index.anchors(path):
-                status = "anchor_missing"
+            if path is not None:
+                resolved = vault_ref(path, index.wiki)
+                if index.is_chapter(path) and link.target != resolved:
+                    status = "noncanonical_target"
+                elif link.anchor not in index.anchors(path):
+                    status = "anchor_missing"
         findings.append(
             {
                 "raw": link.raw,
@@ -383,7 +398,7 @@ def check_text(index: VaultIndex, text: str) -> list[dict]:
                 "target": link.target,
                 "anchor": link.anchor,
                 "status": status,
-                "resolved_path": vault_ref(path, index.wiki) if path else "",
+                "resolved_path": resolved,
             }
         )
     return findings
