@@ -234,9 +234,6 @@ def domain_config_path(wiki: Path) -> Path:
 def load_domain_config(wiki: Path) -> dict[str, Any]:
     path = domain_config_path(wiki)
     if not path.exists():
-        # ponytail: fixture/scratch wikis fall back to the repo's shipped default config
-        path = domain_config_path(default_wiki())
-    if not path.exists():
         raise FileNotFoundError(f"domain config missing: {path}")
     data = read_json(path)
     for key in ("library_name", "tenant", "lanes"):

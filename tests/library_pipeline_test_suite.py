@@ -1227,12 +1227,22 @@ def test_phase32_rejects_nested_oversized_parts(tmp: Path) -> None:
     assert gate["status"] == "FAIL"
 
 
+def write_domain_config(wiki: Path, lane_count: int | None = None) -> None:
+    """Give a scratch wiki the repo's shipped domain config, optionally only its first `lane_count` lanes."""
+    config = json.loads((default_wiki() / "_meta" / "config" / "domain.json").read_text(encoding="utf-8"))
+    config["lanes"] = config["lanes"][:lane_count]
+    path = wiki / "_meta" / "config" / "domain.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(config), encoding="utf-8")
+
+
 def prepare_phase33_fixture(wiki: Path, slug: str) -> Path:
     raw = write_phase31_fixture(wiki, slug)
     proc = run([sys.executable, "-m", "domain_library.library_phase31_source_index", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     proc = run([sys.executable, "-m", "domain_library.library_phase32_size_split", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
+    write_domain_config(wiki)
     os.environ["AGENT_PROFILE_DIR"] = str(default_wiki() / "agents" / "library-workers")
     return raw
 
@@ -2476,11 +2486,7 @@ def test_alternate_three_lane_domain_configuration(tmp: Path) -> None:
     from domain_library import library_phase33_dispatch as phase33
     from domain_library.common import configured_lanes
     wiki = tmp / "wiki"
-    config = json.loads((default_wiki() / "_meta" / "config" / "domain.json").read_text(encoding="utf-8"))
-    config["lanes"] = config["lanes"][:3]
-    path = wiki / "_meta" / "config" / "domain.json"
-    path.parent.mkdir(parents=True)
-    path.write_text(json.dumps(config), encoding="utf-8")
+    write_domain_config(wiki, lane_count=3)
     lanes = configured_lanes(wiki)
     assert set(lanes) == {"defs", "math", "examples"}
     assert len(phase33.validate_agent_profiles(lanes, phase33.agent_profile_dir(default_wiki()))) == 3
