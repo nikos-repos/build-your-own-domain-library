@@ -471,8 +471,6 @@ def main() -> None:
     slug = pipeline_common.validate_slug(args.slug)
 
     def work(run: PhaseRun) -> dict[str, Any]:
-        # Only a PASS run leaves a validation marker.
-        remove_stale_validation_marker(wiki, slug)
         lanes = pipeline_common.configured_lanes(wiki)
         verification, schema_report, chapters_dir, dispatch_report_file, failures = run_verification(wiki, slug, lanes, run.previous_gate)
         run.report = verification
@@ -523,15 +521,21 @@ def main() -> None:
         "failed": 0,
         "results": [],
     }
-    result = run_phase(
-        "3.4",
-        wiki,
-        slug,
-        work,
-        report_path=verification_path(wiki, slug),
-        report=None if verification_path(wiki, slug).exists() else failure_report,
-        report_key="verification_report",
-    )
+    # Admission can fail before work runs.
+    remove_stale_validation_marker(wiki, slug)
+    try:
+        result = run_phase(
+            "3.4",
+            wiki,
+            slug,
+            work,
+            report_path=verification_path(wiki, slug),
+            report=None if verification_path(wiki, slug).exists() else failure_report,
+            report_key="verification_report",
+        )
+    except SystemExit:
+        remove_stale_validation_marker(wiki, slug)
+        raise
     print(json.dumps(result, indent=2))
 
 
