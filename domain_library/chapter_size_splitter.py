@@ -20,7 +20,6 @@ from domain_library.chapter_format import (
     anchored_table_spans,
     chapter_number_from_name,
     parse_frontmatter,
-    parse_source_range,
     parse_unit,
     part_number,
     part_path_for,
@@ -79,23 +78,14 @@ def render_part_frontmatter(
     part_path: Path,
     part_num: int,
     part_count: int,
-    body_start: int,
-    body_end: int,
     slug: str = "",
 ) -> str:
+    """Keep fidelity bounds in the archived parent; part offsets address the annotated body."""
     chapter = original_fields.get("chapter") or str(chapter_number_from_name(original_path) or 0)
     title = original_fields.get("title") or original_path.stem.replace("-", " ").replace("_", " ").strip()
     source = original_fields.get("source") or (f"[[{slug}]]" if slug else "")
     page_range = original_fields.get("page_range", "unknown")
     ingested = original_fields.get("ingested", datetime.now().strftime("%Y-%m-%d"))
-    source_range = parse_source_range(original_fields.get("source_lines", ""))
-    if source_range:
-        start = source_range[0] + body_start
-        end = source_range[0] + max(body_end - 1, body_start)
-        source_lines = f"{start}-{end}"
-    else:
-        source_lines = original_fields.get("source_lines", "unknown")
-
     unit = parse_unit(part_path)
     if unit is None or unit[1] is None:
         raise ValueError(f"cannot infer chapter/part unit id from {part_path.name}")
@@ -104,7 +94,6 @@ def render_part_frontmatter(
         chapter=chapter,
         unit_id=unit[2],
         title=f"{title} (part {part_num:02d})",
-        source_lines=source_lines,
         page_range=page_range,
         ingested=ingested,
         phase_3_2_split_from=original_path.name,
@@ -166,7 +155,7 @@ def split_chapter(
             raise FileExistsError(f"refusing to overwrite existing split part: {part_path}")
         chunk = body[start:end]
         if frontmatter or slug:
-            text = render_part_frontmatter(original_fields, path, part_path, part_num, part_count, start, end, slug)
+            text = render_part_frontmatter(original_fields, path, part_path, part_num, part_count, slug)
         else:
             text = ""
         text += "".join(chunk)

@@ -119,11 +119,6 @@ def render_frontmatter(fields: dict[str, str | int]) -> str:
     ) + "---\n"
 
 
-def parse_source_range(value: str) -> tuple[int, int] | None:
-    match = re.search(r"(\d+)\s*-\s*(\d+)", value)
-    return (int(match[1]), int(match[2])) if match else None
-
-
 def chapter_filename(title: str, chapter: int, kind: str = "chapter") -> str:
     safe = re.sub(r"[^\w\s-]", "", title).strip().lower()
     safe = (re.sub(r"[-\s]+", "-", safe).strip("-") or "untitled")[:60]
