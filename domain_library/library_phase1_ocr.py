@@ -943,7 +943,10 @@ def intake(
             expected_pages = end_page - start_page + 1
             api_called = False
             out_json = glm_root / f"chunk-{chunk_idx:03d}-pages-{start_page:04d}-{end_page:04d}.json"
-            if args.force or not valid_ocr_result(out_json):
+            # A cached response is reused only when it covers every page of its chunk: a short
+            # response was rejected below, so reusing it would fail the same way on every retry.
+            cached = not args.force and valid_ocr_result(out_json) and len(layout_pages(load_json(out_json))) == expected_pages
+            if not cached:
                 if out_json.exists():
                     out_json.unlink()
                 proc = run_glm_cli(chunk_pdf, out_json)
