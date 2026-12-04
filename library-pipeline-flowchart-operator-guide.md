@@ -15,11 +15,12 @@ canonical command for the selected phase. `--yes` is required; it never deletes
 files.
 
 Phase 2 records SHA-256 fingerprints for `book_fidelity.md` and the active
-`chapter-boundaries.json`, when present. A repeated invocation with matching
-inputs and an intact chapters directory and manifest prints `SKIP (unchanged)`
-before it touches state, gates, manifests, or chapters. After
-`domain-library rerun --from 2.1` or `--from 2.2`, the same match restores the
-`STALE` 2.1/2.2 gates to `PASS` and advances state to `READY_FOR_2.3` without
+`chapter-boundaries.json`, when present. Once state has moved past Phase 2, a
+repeated invocation with matching inputs and an intact chapters directory and
+manifest prints `SKIP (unchanged)` before it touches state, gates, manifests, or
+chapters. While state still waits on Phase 2 (for example after
+`domain-library rerun --from 2.1` or `--from 2.2`), the same match restores the
+2.1/2.2 gates to `PASS` and advances state to `READY_FOR_2.3` without
 re-splitting. This is distinct from `--force`, which retains its documented
 overwrite behavior.
 

@@ -21,9 +21,9 @@ from domain_library.chapter_splitter import split_chapters
 from domain_library.chapter_format import discover_units
 
 
-from domain_library.common import gate_path, read_json, rel, write_json
+from domain_library.common import gate_path, load_state, read_json, rel, write_json
 from domain_library import common as pipeline_common
-from domain_library.phases import Halt, PhaseRun, rerun_record, run_phase
+from domain_library.phases import PAUSED_STATUSES, PHASE_BY_READY, Halt, PhaseRun, rerun_record, run_phase
 
 # Gate fields write_gate sets itself; a restored PASS record keeps everything else.
 GATE_METADATA = ("phase", "status", "slug", "generated_at", "input_fingerprints")
@@ -59,6 +59,20 @@ def unchanged_records(wiki: Path, slug: str, inputs: list[Path], chapters_dir: P
     except (OSError, ValueError, RuntimeError):
         return {}
     return records
+
+
+def past_phase2(wiki: Path, slug: str) -> bool:
+    """Whether the state records 2.1 and 2.2 complete and no longer waits on phase 2."""
+    try:
+        state = load_state(wiki, slug)
+    except (OSError, ValueError):
+        return False
+    status = state.get("status")
+    ready = PHASE_BY_READY.get(status) if isinstance(status, str) else None
+    waiting = (ready is not None and ready.id in ("2.1", "2.2")) or (
+        status in PAUSED_STATUSES and str(state.get("current_phase")) in ("2.1", "2.2")
+    )
+    return {"2.1", "2.2"} <= {str(x) for x in state.get("completed_phases") or []} and not waiting
 
 
 def nonempty_dir(path: Path) -> bool:
@@ -168,7 +182,7 @@ def main() -> None:
     phase_inputs = PHASE_INPUTS(wiki, slug, boundaries_path)
 
     records = {} if args.force else unchanged_records(wiki, slug, phase_inputs, chapters_dir, manifest_path)
-    if records and all(status == "PASS" for status, _record in records.values()):
+    if records and all(status == "PASS" for status, _record in records.values()) and past_phase2(wiki, slug):
         print("SKIP (unchanged)")
         return
 
@@ -185,10 +199,10 @@ def main() -> None:
             }
 
         if records:
-            # A rerun marked unchanged outputs STALE: restore their PASS records instead of re-splitting.
-            for phase, (status, record) in records.items():
-                if status != "PASS":
-                    run.passed(phase, {k: v for k, v in record.items() if k not in GATE_METADATA}, inputs=phase_inputs)
+            # Unchanged inputs and outputs whose gates a rerun marked STALE, or whose state never
+            # advanced past phase 2: restore the PASS records instead of re-splitting.
+            for phase, (_status, record) in records.items():
+                run.passed(phase, {k: v for k, v in record.items() if k not in GATE_METADATA}, inputs=phase_inputs)
             return result(unchanged=True)
 
         if not book_fidelity.exists() or book_fidelity.stat().st_size == 0:
