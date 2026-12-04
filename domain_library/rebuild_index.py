@@ -14,10 +14,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from domain_library.common import pipeline_parser
-
-
-from domain_library import common as pipeline_common
+from domain_library.common import append_log, pipeline_parser
 
 SECTION_RE = re.compile(r"^## ", re.MULTILINE)
 
@@ -63,7 +60,7 @@ def main() -> None:
         return
     new_text = write_index(wiki)
     count = new_text.count("- [[")
-    pipeline_common.append_log(wiki, "sync", f"index.md regenerated ({count} linked pages)", "rebuild_index.py")
+    append_log(wiki, "sync", f"index.md regenerated ({count} linked pages)", "rebuild_index.py")
     print(f"index.md regenerated: {count} links")
 
 

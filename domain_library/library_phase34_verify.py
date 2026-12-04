@@ -11,7 +11,21 @@ import argparse
 import json
 import re
 from pathlib import Path
-from domain_library.common import pipeline_parser
+from domain_library.common import (
+    SLOP_RE,
+    configured_lanes,
+    extraction_root,
+    manifest_path,
+    pipeline_parser,
+    read_json,
+    rel,
+    resolve_path,
+    schema_dir,
+    utc_now,
+    validate_slug,
+    verification_path,
+    write_json,
+)
 from typing import Any
 
 from domain_library import pipeline_run_manifest
@@ -31,19 +45,6 @@ BLOCK_PREDICATE_WITHOUT_ANCHOR_RE = re.compile(
 RELATED_TO_RE = re.compile(r"^-\s+related_to::", re.MULTILINE)
 
 
-from domain_library.common import (  # shared plumbing — audit T10
-    SLOP_RE,
-    extraction_root,
-    manifest_path,
-    read_json,
-    rel,
-    resolve_path,
-    schema_dir,
-    utc_now,
-    verification_path,
-    write_json,
-)
-from domain_library import common as pipeline_common
 from domain_library.phases import PhaseRun, run_phase
 
 
@@ -468,10 +469,10 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     wiki = args.wiki
-    slug = pipeline_common.validate_slug(args.slug)
+    slug = validate_slug(args.slug)
 
     def work(run: PhaseRun) -> dict[str, Any]:
-        lanes = pipeline_common.configured_lanes(wiki)
+        lanes = configured_lanes(wiki)
         verification, schema_report, chapters_dir, dispatch_report_file, failures = run_verification(wiki, slug, lanes, run.previous_gate)
         run.report = verification
         write_json(verification_path(wiki, slug), verification)

@@ -10,7 +10,21 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-from domain_library.common import pipeline_parser
+from domain_library.common import (
+    configured_lanes,
+    confirmation_path,
+    confirmed_path,
+    extraction_root,
+    pipeline_parser,
+    read_json,
+    rel,
+    resolve_path,
+    schema_dir,
+    utc_now,
+    validate_slug,
+    verification_path,
+    write_json,
+)
 from typing import Any
 
 
@@ -20,19 +34,6 @@ from domain_library import scoring_layer
 
 RUNNER = "library_phase4_merge_score.py"
 
-from domain_library.common import (  # shared plumbing — audit T10
-    confirmation_path,
-    confirmed_path,
-    extraction_root,
-    read_json,
-    rel,
-    resolve_path,
-    schema_dir,
-    utc_now,
-    write_json,
-    verification_path,
-)
-from domain_library import common as pipeline_common
 from domain_library.phases import Halt, PhaseRun, run_phase
 
 
@@ -464,11 +465,11 @@ def render_candidates_markdown(slug: str, clean_concepts: dict[str, dict[str, An
 
 def prepare(args: argparse.Namespace) -> dict[str, Any]:
     wiki = args.wiki
-    slug = pipeline_common.validate_slug(args.slug)
+    slug = validate_slug(args.slug)
 
     def work(run: PhaseRun) -> dict[str, Any]:
         check_presentation_report(wiki, run.previous_gate)
-        lane_order = list(pipeline_common.configured_lanes(wiki))
+        lane_order = list(configured_lanes(wiki))
         require_phase34_schema_pass(wiki, slug)
         sdir = schema_dir(wiki, slug)
         cdir = chapters_dir(wiki, slug)
@@ -676,7 +677,7 @@ def selected_slugs(selection_file: Path, clean_concepts: dict[str, dict[str, Any
 
 def confirm(args: argparse.Namespace) -> dict[str, Any]:
     wiki = args.wiki
-    slug = pipeline_common.validate_slug(args.slug)
+    slug = validate_slug(args.slug)
     selection_file = resolve_path(args.selection, wiki)
 
     def work(run: PhaseRun) -> dict[str, Any]:

@@ -24,7 +24,19 @@ import json
 import os
 import re
 from pathlib import Path
-from domain_library.common import pipeline_parser
+from domain_library.common import (
+    configured_lanes,
+    extraction_root,
+    pipeline_parser,
+    read_json,
+    record_cost,
+    rel,
+    resolve_path,
+    schema_dir,
+    utc_now,
+    validate_slug,
+    write_json,
+)
 from typing import Any
 
 
@@ -35,8 +47,6 @@ RUNNER = "library_phase33_dispatch.py"
 
 ORCHESTRATOR_OUTPUTS = ("orchestrator-vision-enrichment.md", "orchestrator-source-index.md")
 
-from domain_library.common import extraction_root, read_json, record_cost, rel, resolve_path, schema_dir, utc_now, write_json
-from domain_library import common as pipeline_common
 from domain_library.phases import PhaseRun, run_phase
 
 
@@ -373,12 +383,12 @@ def fail_if_existing_outputs(wiki: Path, slug: str, lanes: dict[str, dict[str, A
 
 def prepare(args: argparse.Namespace, agent_dir: Path) -> dict[str, Any]:
     wiki = args.wiki
-    slug = pipeline_common.validate_slug(args.slug)
+    slug = validate_slug(args.slug)
     chapters_dir = wiki / "raw" / "papers" / slug / "chapters"
 
     def work(run: PhaseRun) -> dict[str, Any]:
         check_size_report(wiki, run.previous_gate)
-        lanes = pipeline_common.configured_lanes(wiki)
+        lanes = configured_lanes(wiki)
         if not chapters_dir.exists():
             raise FileNotFoundError(f"chapters directory not found: {chapters_dir}")
         agent_profiles = validate_agent_profiles(lanes, agent_dir)
@@ -454,7 +464,7 @@ def optional_tokens(value: Any, field: str) -> int | None:
 
 def record(args: argparse.Namespace) -> dict[str, Any]:
     wiki = args.wiki
-    slug = pipeline_common.validate_slug(args.slug)
+    slug = validate_slug(args.slug)
 
     def work(run: PhaseRun) -> dict[str, Any]:
         check_size_report(wiki, run.previous_gate)

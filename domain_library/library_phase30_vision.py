@@ -12,7 +12,7 @@ import argparse
 import json
 import re
 from pathlib import Path
-from domain_library.common import pipeline_parser
+from domain_library.common import pipeline_parser, rel, utc_now, validate_slug, write_json
 from typing import Any
 
 
@@ -25,8 +25,6 @@ SECTION_RE = re.compile(r"^###\s+(?P<id>\S+)\s*$", re.MULTILINE)
 KEY_VALUE_RE = re.compile(r"^(?P<key>[A-Za-z_][A-Za-z0-9_-]*):\s*(?P<value>.*)$")
 
 
-from domain_library.common import rel, utc_now, write_json
-from domain_library import common as pipeline_common
 from domain_library.phases import PhaseRun, run_phase
 
 
@@ -178,7 +176,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     wiki = args.wiki
-    slug = pipeline_common.validate_slug(args.slug)
+    slug = validate_slug(args.slug)
     raw_root = wiki / "raw" / "papers" / slug
     chapters_dir = raw_root / "chapters"
     report_path = raw_root / "vision-enrichment-report.json"

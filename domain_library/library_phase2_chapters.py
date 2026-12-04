@@ -13,7 +13,16 @@ import shutil
 from pathlib import Path
 from stat import S_ISREG
 from tempfile import TemporaryDirectory
-from domain_library.common import pipeline_parser
+from domain_library.common import (
+    fingerprint_paths,
+    gate_path,
+    load_state,
+    pipeline_parser,
+    read_json,
+    rel,
+    validate_slug,
+    write_json,
+)
 from typing import Any
 
 
@@ -21,8 +30,6 @@ from domain_library.chapter_splitter import split_chapters
 from domain_library.chapter_format import discover_units
 
 
-from domain_library.common import gate_path, load_state, read_json, rel, write_json
-from domain_library import common as pipeline_common
 from domain_library.phases import PAUSED_STATUSES, PHASE_BY_READY, Halt, PhaseRun, rerun_record, run_phase
 
 # Gate fields write_gate sets itself; a restored PASS record keeps everything else.
@@ -43,7 +50,7 @@ def unchanged_records(wiki: Path, slug: str, inputs: list[Path], chapters_dir: P
     """
     if not all(path.exists() for path in inputs):
         return {}
-    fingerprints = pipeline_common.fingerprint_paths(inputs)
+    fingerprints = fingerprint_paths(inputs)
     records: dict[str, tuple[str, dict[str, Any]]] = {}
     for phase in ("2.1", "2.2"):
         path = gate_path(wiki, slug, phase)
@@ -172,7 +179,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     wiki = args.wiki
-    slug = pipeline_common.validate_slug(args.slug)
+    slug = validate_slug(args.slug)
     raw_root = wiki / "raw" / "papers" / slug
     book_fidelity = raw_root / "book_fidelity.md"
     chapters_dir = raw_root / "chapters"

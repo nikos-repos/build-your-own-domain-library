@@ -12,7 +12,20 @@ import json
 import re
 from collections import Counter
 from pathlib import Path
-from domain_library.common import pipeline_parser
+from domain_library.common import (
+    SLOP_RE,
+    configured_lanes,
+    extraction_root,
+    manifest_path,
+    pipeline_parser,
+    read_json,
+    rel,
+    resolve_path,
+    utc_now,
+    validate_slug,
+    verification_path,
+    write_json,
+)
 from typing import Any
 
 
@@ -44,18 +57,6 @@ L009_MONOPOLY_BODY_SHARE = 0.40
 L009_EVIDENCE_INDEX_TOTAL_SHARE_NOTICE = 0.60
 
 
-from domain_library.common import (  # shared plumbing — audit T10
-    SLOP_RE,
-    extraction_root,
-    manifest_path,
-    read_json,
-    rel,
-    resolve_path,
-    utc_now,
-    verification_path,
-    write_json,
-)
-from domain_library import common as pipeline_common
 from domain_library.phases import PhaseRun, run_phase
 
 
@@ -400,7 +401,7 @@ def run_presentations(wiki: Path, slug: str, phase34_gate: dict[str, Any]) -> tu
     if not chapters_dir.exists():
         raise FileNotFoundError(f"chapters directory not found: {chapters_dir}")
     units = discover_current_units(chapters_dir, slug)
-    lanes = pipeline_common.configured_lanes(wiki)
+    lanes = configured_lanes(wiki)
     required_sections = [section for spec in lanes.values() for section in spec["required_sections"]]
     expected_checked = len(units) * len(lanes)
     if int(verification.get("checked", 0)) != expected_checked:
@@ -455,7 +456,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     wiki = args.wiki
-    slug = pipeline_common.validate_slug(args.slug)
+    slug = validate_slug(args.slug)
 
     def work(run: PhaseRun) -> dict[str, Any]:
         report, failures = run_presentations(wiki, slug, run.previous_gate)

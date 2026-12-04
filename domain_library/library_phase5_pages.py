@@ -14,7 +14,22 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from domain_library.common import pipeline_parser
+from domain_library.common import (
+    SLOP_RE,
+    append_log,
+    confirmation_path,
+    confirmed_path,
+    extraction_root,
+    gate_path,
+    load_domain_config,
+    pipeline_parser,
+    read_json,
+    rel,
+    resolve_path,
+    utc_now,
+    validate_slug,
+    write_json,
+)
 from typing import Any
 
 
@@ -49,19 +64,6 @@ class Presentation:
     embeds: list[str]
 
 
-from domain_library.common import (  # shared plumbing — audit T10
-    SLOP_RE,
-    confirmation_path,
-    confirmed_path,
-    extraction_root,
-    gate_path,
-    read_json,
-    rel,
-    resolve_path,
-    utc_now,
-    write_json,
-)
-from domain_library import common as pipeline_common
 from domain_library.phases import PhaseRun, run_phase
 
 
@@ -403,9 +405,9 @@ def validate_page(text: str, path: Path, wiki: Path, tenant: str, source_slug: s
     }
 
 
-def append_log(wiki: Path, source_slug: str, page_paths: Collection[Path]) -> None:
+def log_pages_created(wiki: Path, source_slug: str, page_paths: Collection[Path]) -> None:
     pages = ", ".join(f"`{path.stem}`" for path in sorted(page_paths, key=lambda p: p.stem))
-    pipeline_common.append_log(wiki, "create", f"{len(page_paths)} concept page(s) for `{source_slug}`: {pages}", RUNNER)
+    append_log(wiki, "create", f"{len(page_paths)} concept page(s) for `{source_slug}`: {pages}", RUNNER)
 
 
 def build_pages(wiki: Path, source_slug: str, force: bool, phase4_gate: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
@@ -425,7 +427,7 @@ def build_pages(wiki: Path, source_slug: str, force: bool, phase4_gate: dict[str
     if not chapter_block_ids:
         raise RuntimeError("no chapter block IDs found for Phase 5 validation")
     vault_index = wiki_integrity.build_vault_index(wiki)
-    tenant = pipeline_common.load_domain_config(wiki)["tenant"]
+    tenant = load_domain_config(wiki)["tenant"]
 
     concepts = confirmed.get("concepts", {})
     if not isinstance(concepts, dict) or not concepts:
@@ -487,7 +489,7 @@ def build_pages(wiki: Path, source_slug: str, force: bool, phase4_gate: dict[str
         for row in page_rows:
             row["exists"] = True
         rebuild_index.write_index(wiki)
-        append_log(wiki, source_slug, pending.keys())
+        log_pages_created(wiki, source_slug, pending.keys())
 
     report = {
         "schema_version": 1,
@@ -518,7 +520,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     wiki = args.wiki
-    slug = pipeline_common.validate_slug(args.slug)
+    slug = validate_slug(args.slug)
 
     def work(run: PhaseRun) -> dict[str, Any]:
         report, failures = build_pages(wiki, slug, args.force, run.previous_gate)

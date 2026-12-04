@@ -14,7 +14,7 @@ import json
 import shutil
 from collections import Counter, defaultdict, deque
 from pathlib import Path
-from domain_library.common import pipeline_parser
+from domain_library.common import extraction_root, pipeline_parser, read_json, rel, utc_now, validate_slug, write_json
 from typing import Any
 
 
@@ -27,8 +27,6 @@ from domain_library.verify_image_refs import verify as verify_image_refs
 RUNNER = "library_phase32_size_split.py"
 
 
-from domain_library.common import extraction_root, read_json, rel, utc_now, write_json
-from domain_library import common as pipeline_common
 from domain_library.phases import PhaseRun, run_phase
 
 
@@ -377,7 +375,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     wiki = args.wiki
-    slug = pipeline_common.validate_slug(args.slug)
+    slug = validate_slug(args.slug)
     raw_root = wiki / "raw" / "papers" / slug
     chapters_dir = raw_root / "chapters"
     report_path = raw_root / "size-split-report.json"

@@ -20,7 +20,7 @@ import re
 from pathlib import Path
 from domain_library.paths import default_wiki
 
-from domain_library import common as pipeline_common
+from domain_library.common import load_domain_config
 
 from domain_library.wiki_integrity import build_frontmatter, draft_title, split_page_frontmatter
 
@@ -107,7 +107,7 @@ def process_file(input_path: Path, output_path: Path, confidence: float, tier: s
         class_preds = [
             "- conforms_to::[[concept-form-contract]]\n",
             "- has_status::[[growing]]\n",
-            f"- in_domain::[[{pipeline_common.load_domain_config(default_wiki())['tenant']}]]\n",
+            f"- in_domain::[[{load_domain_config(default_wiki())['tenant']}]]\n",
         ]
 
     final = reassemble_page(parsed, frontmatter, class_preds)

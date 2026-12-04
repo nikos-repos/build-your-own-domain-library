@@ -7,7 +7,7 @@ import json
 import re
 from collections import Counter
 from pathlib import Path
-from domain_library.common import pipeline_parser
+from domain_library.common import pipeline_parser, rel, utc_now, validate_slug, write_json
 from typing import Any
 
 
@@ -96,8 +96,6 @@ CODE_DATA_PATTERNS = [
 SOURCE_JSON_RE = re.compile(r"<!--\s*source_index_json\s*\n(?P<json>.*?)\n\s*-->", re.DOTALL)
 
 
-from domain_library.common import rel, utc_now, write_json
-from domain_library import common as pipeline_common
 from domain_library.phases import PhaseRun, run_phase
 
 
@@ -282,7 +280,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     wiki = args.wiki
-    slug = pipeline_common.validate_slug(args.slug)
+    slug = validate_slug(args.slug)
     raw_root = wiki / "raw" / "papers" / slug
     chapters_dir = raw_root / "chapters"
     report_path = raw_root / "source-index-report.json"

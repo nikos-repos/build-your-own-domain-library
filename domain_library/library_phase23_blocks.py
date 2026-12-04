@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-from domain_library.common import pipeline_parser
+from domain_library.common import pipeline_parser, read_json, rel, utc_now, validate_slug, write_json
 from typing import Any
 
 
@@ -17,8 +17,6 @@ from domain_library.chapter_format import (
 )
 from domain_library.blockid_validator import duplicate_suspects
 
-from domain_library.common import read_json, rel, utc_now, write_json
-from domain_library import common as pipeline_common
 from domain_library.phases import PhaseRun, run_phase
 
 
@@ -123,7 +121,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     wiki = args.wiki
-    slug = pipeline_common.validate_slug(args.slug)
+    slug = validate_slug(args.slug)
     raw_root = wiki / "raw" / "papers" / slug
     chapters_dir = raw_root / "chapters"
     manifest_path = raw_root / "manifest.json"

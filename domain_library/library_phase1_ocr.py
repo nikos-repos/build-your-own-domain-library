@@ -18,7 +18,7 @@ import tempfile
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from domain_library.common import pipeline_parser
+from domain_library.common import pipeline_parser, record_cost, rel, utc_now, validate_slug, write_json
 from typing import Any
 from urllib.parse import unquote, urljoin, urlparse
 
@@ -58,7 +58,6 @@ PDF_INSPECTOR_PARSER = "firecrawl-pdf-inspector"
 GLM_OCR_PARSER = "glm-ocr"
 
 
-from domain_library.common import record_cost, rel, utc_now, validate_slug, write_json
 from domain_library.phases import PhaseRun, run_phase
 
 

@@ -26,7 +26,7 @@ from pathlib import Path
 from domain_library.paths import default_wiki
 
 
-from domain_library import common as pipeline_common
+from domain_library.common import append_log, validate_slug
 
 PRUNE_DIRS = ["glmocr_output/pdf_chunks", "split-pdfs", "split-pdfs-pypdf"]
 
@@ -77,7 +77,7 @@ def prune_slug(wiki: Path, slug: str, apply: bool) -> dict:
         if apply:
             shutil.rmtree(target)
     if apply and row["freed_bytes"]:
-        pipeline_common.append_log(
+        append_log(
             wiki, "delete",
             f"pruned recreatable OCR bulk for `{slug}`: {row['freed_bytes'] / 1e6:.0f} MB ({', '.join(p['dir'] for p in row['pruned'])})",
             "prune_raw.py",
@@ -100,7 +100,7 @@ def main() -> None:
     )
     try:
         for slug in slugs:
-            pipeline_common.validate_slug(slug)
+            validate_slug(slug)
     except ValueError as exc:
         ap.error(f"invalid slug {slug!r}: {exc}")
     rows = [prune_slug(wiki, s, args.apply) for s in slugs]
