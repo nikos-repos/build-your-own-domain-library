@@ -44,7 +44,7 @@ Extract text from images and PDFs using the GLM-OCR layout parsing API.
 ## Domain Library boundary
 
 In Domain Library, GLM-OCR is the fallback half of the default hybrid parser,
-scoped to the pages that need it. `library.py start` runs the local Firecrawl
+scoped to the pages that need it. `domain-library start` runs the local Firecrawl
 PDF Inspector sidecar first and invokes this API for the source pages its
 Phase 1 parse-quality gate selects — normally a minority of the document, which
 is what makes the hybrid cheaper and faster than all-page OCR. Use

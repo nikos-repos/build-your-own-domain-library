@@ -78,7 +78,7 @@ documented `--force` only when its overwrite behavior is explicitly intended.
 
 Before default PDF intake, build the pinned local sidecar with
 `(cd _meta/pdf-inspector-router && cargo build --locked --release)`, then run
-`domain-library doctor`. `python3 library.py start --slug "$SLUG" --pdf
+`domain-library doctor`. `domain-library start --slug "$SLUG" --pdf
 "$PDF_PATH"` defaults to `firecrawl-pdf-inspector`; the doctor verifies the
 sidecar revisions, full scan, and `ZHIPU_API_KEY`. The no-password sidecar rejects encrypted
 PDFs. The default is hybrid — local parse plus automatic GLM fallback — so

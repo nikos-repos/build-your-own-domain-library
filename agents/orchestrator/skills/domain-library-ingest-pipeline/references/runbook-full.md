@@ -50,7 +50,7 @@ path.
 Canonical default command:
 
 ```bash
-python3 library.py start \
+domain-library start \
   --slug "$SLUG" \
   --pdf "$PDF_PATH" \
   --title "$TITLE" \

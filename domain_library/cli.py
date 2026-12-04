@@ -224,7 +224,7 @@ def rerun(args: argparse.Namespace) -> int:
 
     completed = [item for item in state.get("completed_phases", []) if str(item) in PHASE_ORDER[:PHASE_ORDER.index(phase)]]
     status = "READY_FOR_POST" if phase == "post" else f"READY_FOR_{phase}"
-    write_state(root, slug, status, phase, [str(item) for item in completed], gates, runner="library.py rerun")
+    write_state(root, slug, status, phase, [str(item) for item in completed], gates, runner="domain-library rerun")
     print(json.dumps({"status": status, "slug": slug, "from": phase}))
     return 0
 

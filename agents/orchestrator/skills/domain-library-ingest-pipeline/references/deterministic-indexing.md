@@ -4,7 +4,7 @@ Phase 3.1 is implemented by `domain_library/library_phase31_source_index.py`.
 This reference explains its current contract; the runner remains the source of
 truth.
 
-Run it only when `python3 library.py next --slug "$SLUG"` reports
+Run it only when `domain-library next --slug "$SLUG"` reports
 `READY_FOR_3.1`:
 
 ```bash
@@ -59,7 +59,7 @@ the table-driven classifier regression in
 
 ```bash
 python -m tests.library_pipeline_test_suite
-python3 library.py next --slug "$SLUG"
+domain-library next --slug "$SLUG"
 ```
 
 For a real run, inspect `source-index-report.json`: `status` must be `PASS`,

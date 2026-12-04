@@ -37,7 +37,7 @@ the default phase 1 parser is hybrid. the local firecrawl pdf inspector rust sid
 start a pdf with:
 
 ```bash
-python3 library.py start --slug "$SLUG" --pdf "$PDF_PATH"
+domain-library start --slug "$SLUG" --pdf "$PDF_PATH"
 ```
 
 this command runs both parsers. no separate step enables glm fallback.

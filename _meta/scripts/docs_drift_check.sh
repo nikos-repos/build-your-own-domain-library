@@ -40,7 +40,7 @@ done < <(find . -name .env -not -path './.git/*' 2>/dev/null)
 
 echo "== 5. private-era banned strings =="
 BANNED='Quant-Library|quantlib_|quantdefs|quantmath|quantexamples|quantwarnings|quantecontext|OMP-Quant|/home/niko|C:\\Users|~/\.omp'
-# Scan the entire tracked text tree (library.py, domain_library/**, .github/**,
+# Scan the entire tracked text tree (domain_library/**, .github/**,
 # _meta/**, agents/**, pyproject.toml, requirements files, root docs, etc.);
 # only this checker is excluded, since it defines the banned pattern it
 # searches for.
@@ -51,7 +51,7 @@ echo "== 6. referenced repo paths that do not exist =="
 # Scope: path-shaped references into trees that must always resolve.
 # Excludes templated paths ($SLUG, <slug>) by charset.
 for f in $(grep -rhoE '(_meta/(contracts|config|templates)|agents/orchestrator|domain_library)/[A-Za-z0-9_./-]+\.(py|md|json|sh)' \
-    ./*.md agents domain_library library.py 2>/dev/null | sort -u); do
+    ./*.md agents domain_library 2>/dev/null | sort -u); do
   [ -e "$f" ] || note "referenced path $f does not exist"
 done
 

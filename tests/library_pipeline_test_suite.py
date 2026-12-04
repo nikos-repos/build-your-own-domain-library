@@ -661,7 +661,7 @@ def test_fingerprint_paths_are_stable_and_content_addressed(tmp: Path) -> None:
 
 
 def test_rerun_marks_only_requested_and_later_gates_stale(tmp: Path) -> None:
-    import library
+    from domain_library import cli as library
 
     wiki = tmp / "wiki"
     slug = "book-rerun"
@@ -689,7 +689,6 @@ def test_rerun_marks_only_requested_and_later_gates_stale(tmp: Path) -> None:
     sentinel = wiki / "raw" / "papers" / slug / "artifact.txt"
     sentinel.parent.mkdir(parents=True)
     sentinel.write_text("preserve", encoding="utf-8")
-    (wiki / "library.py").write_text("", encoding="utf-8")
     (wiki / "_meta" / "config").mkdir(parents=True, exist_ok=True)
     (wiki / "_meta" / "config" / "domain.json").write_text("{}", encoding="utf-8")
     previous_wiki_path = os.environ.get("WIKI_PATH")
@@ -1030,7 +1029,7 @@ def test_phase31_classifier_regression(tmp: Path) -> None:
 
 def test_parser_selection_and_preflight_contract(tmp: Path) -> None:
     root = default_wiki()
-    import library
+    from domain_library import cli as library
     from unittest.mock import patch
 
     assert library.parser().parse_args(["doctor"]).parser == "firecrawl-pdf-inspector"
@@ -1106,7 +1105,7 @@ def test_installed_command_works_from_a_nested_directory(tmp: Path) -> None:
 
 
 def test_python_support_policy(tmp: Path) -> None:
-    import library
+    from domain_library import cli as library
 
     assert library.supported_python((3, 12))
     assert library.supported_python((3, 13))
@@ -1952,9 +1951,8 @@ def test_cli_run_executes_phase4_and_phase5_runners(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-cli-run"
     pass_phase35_fixture(wiki, slug)
-    library = str(repository_root(Path(__file__)) / "library.py")
     proc = run([
-        sys.executable, library, "run", "library_phase4_merge_score",
+        sys.executable, "-m", "domain_library.cli", "run", "library_phase4_merge_score",
         "--slug", slug, "--wiki", str(wiki), "--prepare", "--min-score", "3",
     ])
     assert proc.returncode == 0, proc.stderr + proc.stdout
@@ -1962,12 +1960,12 @@ def test_cli_run_executes_phase4_and_phase5_runners(tmp: Path) -> None:
     selection = root / "phase4-user-selection.json"
     selection.write_text(json.dumps({"confirmed_slugs": ["defs-concept"]}), encoding="utf-8")
     proc = run([
-        sys.executable, library, "run", "library_phase4_merge_score",
+        sys.executable, "-m", "domain_library.cli", "run", "library_phase4_merge_score",
         "--slug", slug, "--wiki", str(wiki), "--confirm", "--selection", str(selection),
     ])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     proc = run([
-        sys.executable, library, "run", "library_phase5_pages",
+        sys.executable, "-m", "domain_library.cli", "run", "library_phase5_pages",
         "--slug", slug, "--wiki", str(wiki),
     ])
     assert proc.returncode == 0, proc.stderr + proc.stdout

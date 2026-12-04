@@ -20,8 +20,7 @@ dependencies = [
 web = ["markdownify==1.2.2"]
 
 [project.scripts]
-domain-library = "library:main"
+domain-library = "domain_library.cli:main"
 
 [tool.setuptools]
 packages = ["domain_library"]
-py-modules = ["library"]
