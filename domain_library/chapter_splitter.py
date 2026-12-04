@@ -124,12 +124,12 @@ def detect_from_doc_titles(lines: list[str]) -> list[Boundary]:
 def detect_from_chapter_headings(lines: list[str]) -> list[Boundary]:
     patterns = [
         re.compile(r"^#{1,3}\s+Chapter\s+(\d+)[:\s\-]*(.+)?$", re.IGNORECASE),
-        re.compile(r"^#{1,3}\s+(\d{1,2})\s+([A-Z][^\n]{2,})$"),
+        re.compile(r"^#{1,3}\s+(\d+)\s+([A-Z][^\n]{2,})$"),
     ]
     candidates: list[Boundary] = []
     seen_chapters: set[int] = set()
     for i, raw in enumerate(lines):
-        line = clean_title(raw)
+        line = raw.strip()
         for pattern in patterns:
             match = pattern.match(line)
             if not match:
