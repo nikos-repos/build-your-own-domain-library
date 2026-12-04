@@ -35,7 +35,7 @@ def template_fields(template: str) -> set[str]:
 
 
 def recorded_values(wiki: Path, gate_file: Path) -> dict[str, str]:
-    """Shell-quoted scalar fields of the record a STALE gate superseded, falling back to the report it names."""
+    """Scalar fields of the record a STALE gate superseded, falling back to the report it names."""
     try:
         record = rerun_record(read_json(gate_file))
         report_ref = record.get("report")
@@ -44,7 +44,7 @@ def recorded_values(wiki: Path, gate_file: Path) -> dict[str, str]:
         return {}
     fields = {**report, **record}
     return {
-        key: shlex.quote(str(value))
+        key: str(value)
         for key, value in fields.items()
         if isinstance(value, (str, int, float)) and not isinstance(value, bool) and value != ""
     }
@@ -163,7 +163,12 @@ def inspect(wiki: Path, slug: str) -> dict:
         template = phase.next_args
         values = {"slug": slug}
         if phase.rerun_args and on_disk.get(phase.id, {}).get("status") == "STALE":
-            recorded = {**recorded_values(wiki, on_disk[phase.id]["path"]), **values}
+            recorded = {
+                key: shlex.quote(value)
+                for key, value in recorded_values(wiki, on_disk[phase.id]["path"]).items()
+                if key not in phase.rerun_files or resolve_path(value, wiki).is_file()
+            }
+            recorded.update(values)
             template = next(t for t in phase.rerun_args if all(f in recorded for f in template_fields(t)))
             values = recorded
         out["next"] = f"domain-library run {phase.runner} --slug {slug}" + template.format_map(values)

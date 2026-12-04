@@ -32,6 +32,8 @@ class Phase:
     # While the phase's own gate is STALE from `domain-library rerun`, `next` renders the first of these
     # whose {fields} the superseded gate record (or the report it names) supplies, instead of next_args.
     rerun_args: tuple[str, ...] = ()
+    # rerun_args fields that name a file (wiki-relative or absolute); a template using one is skipped when it is missing.
+    rerun_files: tuple[str, ...] = ()
 
 
 # The commands mirror agents/orchestrator/skills/domain-library-ingest-pipeline/SKILL.md
@@ -65,6 +67,7 @@ PHASES = (
             "  then: domain-library run library_phase33_dispatch --slug {slug} --record "
             "--dispatch-result _meta/extractions/{slug}/dispatch-result.json",
         ),
+        rerun_files=("dispatch_result",),
     ),
     Phase("3.4", "library_phase34_verify", "READY_FOR_3.4"),
     Phase("3.5", "library_phase35_presentations", "READY_FOR_3.5"),
