@@ -14,11 +14,10 @@ from pathlib import Path
 from domain_library.paths import default_wiki
 from domain_library.common import configured_lanes, gate_path, load_domain_config, load_state, read_json, validate_slug, write_gate, write_state
 from domain_library.firecrawl_pdf_inspector import LOPDF_REVISION, PDF_INSPECTOR_REVISION, PDF_INSPECTOR_SCAN_STRATEGY, pdf_inspector_router_binary
+from domain_library.library_phase1_ocr import GLM_OCR_PARSER, PDF_INSPECTOR_PARSER
 from domain_library.library_phase33_dispatch import agent_profile_dir, validate_agent_profiles
 from domain_library.phases import PHASE_IDS, PHASES, previous_pass, rerun_record
 
-PDF_INSPECTOR_PARSER = "firecrawl-pdf-inspector"
-GLM_OCR_PARSER = "glm-ocr"
 RUNNERS = (
     "block_annotator",
     "blockid_validator",

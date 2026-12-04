@@ -17,7 +17,6 @@ import sys
 import tempfile
 import time
 from contextlib import contextmanager
-from datetime import datetime, timezone
 from pathlib import Path
 from domain_library.common import pipeline_parser
 from typing import Any
@@ -59,26 +58,8 @@ PDF_INSPECTOR_PARSER = "firecrawl-pdf-inspector"
 GLM_OCR_PARSER = "glm-ocr"
 
 
-from domain_library.common import (  # shared plumbing — audit T10
-    extraction_root,
-    gate_path,
-    record_cost,
-    rel,
-    resolve_path,
-    state_path,
-    utc_now,
-    validate_slug,
-    write_gate,
-    write_json,
-)
-from domain_library import common as pipeline_common
-
-RUNNER = "library_phase1_ocr.py"
-
-
-def write_state(wiki: Path, slug: str, status: str, current_phase: str, completed: list[str], gates: dict[str, str]) -> None:
-    pipeline_common.write_state(wiki, slug, status, current_phase, completed, gates, runner=RUNNER)
-
+from domain_library.common import record_cost, rel, utc_now, validate_slug, write_json
+from domain_library.phases import PhaseRun, run_phase
 
 
 def load_json(path: Path) -> Any:
@@ -820,30 +801,61 @@ def main() -> None:
     if not pdf.exists():
         raise SystemExit(f"source PDF not found: {pdf}")
     raw_root = wiki / "raw" / "papers" / slug
-    glm_root = raw_root / "glmocr_output"
-    chunks_dir = glm_root / "pdf_chunks"
-    images_dir = glm_root / "imgs"
-    gates_dir = wiki / "_meta" / "extractions" / slug / "gates"
     load_runtime_dependencies(wiki)
 
+    # Identity refusals change nothing: the slug's artifacts belong to another source.
     source_hash, source_bytes = file_identity(pdf)
     try:
         manifest = enforce_source_identity(raw_root, slug, source_hash)
     except RuntimeError as exc:
         raise SystemExit(str(exc)) from exc
+    archived_pdf = raw_root / "archive" / pdf.name
+    if archived_pdf.exists() and file_identity(archived_pdf)[0] != source_hash:
+        raise SystemExit(f"archived PDF differs for slug {slug!r}; restart it explicitly")
+
+    # Recorded in phase 1's gates so `domain-library next` can repeat this intake.
+    intake_fields = {
+        "source_pdf": rel(archived_pdf, wiki),
+        "source_sha256": source_hash,
+        "parser": args.parser,
+        **{key: value for key, value in (("title", args.title), ("author", args.author)) if value},
+    }
+    result = run_phase(
+        "1",
+        wiki,
+        slug,
+        lambda run: intake(run, args, pdf, archived_pdf, manifest, source_bytes, intake_fields),
+        fail_fields=dict(intake_fields),
+    )
+    print(json.dumps(result, indent=2))
+
+
+def intake(
+    run: PhaseRun,
+    args: argparse.Namespace,
+    pdf: Path,
+    archived_pdf: Path,
+    manifest: Path,
+    source_bytes: int,
+    intake_fields: dict[str, Any],
+) -> dict[str, Any]:
+    """Archive and parse the source PDF (gate 1), then rebuild book_fidelity.md from it (gate 1.5)."""
+    wiki, slug = run.wiki, run.slug
+    source_hash = intake_fields["source_sha256"]
+    raw_root = wiki / "raw" / "papers" / slug
+    glm_root = raw_root / "glmocr_output"
+    chunks_dir = glm_root / "pdf_chunks"
+    images_dir = glm_root / "imgs"
+    gates_dir = wiki / "_meta" / "extractions" / slug / "gates"
 
     raw_root.mkdir(parents=True, exist_ok=True)
     glm_root.mkdir(parents=True, exist_ok=True)
     chunks_dir.mkdir(parents=True, exist_ok=True)
     gates_dir.mkdir(parents=True, exist_ok=True)
 
-    archive = raw_root / "archive"
-    archive.mkdir(exist_ok=True)
-    archived_pdf = archive / pdf.name
+    archived_pdf.parent.mkdir(exist_ok=True)
     if not archived_pdf.exists():
         shutil.copy2(pdf, archived_pdf)
-    elif file_identity(archived_pdf)[0] != source_hash:
-        raise SystemExit(f"archived PDF differs for slug {slug!r}; restart it explicitly")
 
     reader = PdfReader(str(pdf))
     page_count = len(reader.pages)
@@ -1039,33 +1051,14 @@ def main() -> None:
     write_json(combined_path, combined)
     book_md.write_text(combined["text"], encoding="utf-8")
 
-    gates: dict[str, str] = {}
     if failures:
-        gate = write_gate(
-            wiki,
-            slug,
-            "1",
-            "FAIL",
-            {
-                "source_pdf": rel(archived_pdf, wiki),
-                "source_sha256": source_hash,
-                "combined_json": rel(combined_path, wiki),
-                "parser": args.parser,
-                "failures": failures,
-            },
-        )
-        gates["1"] = rel(gate, wiki)
-        write_state(wiki, slug, "FAILED", "1", [], gates)
-        raise SystemExit(2)
+        run.fail_fields.update({"combined_json": rel(combined_path, wiki), "failures": failures})
+        raise RuntimeError(failures[-1]["reason"])
 
-    phase1_gate = write_gate(
-        wiki,
-        slug,
+    phase1_gate = run.passed(
         "1",
-        "PASS",
         {
-            "source_pdf": rel(archived_pdf, wiki),
-            "source_sha256": source_hash,
+            **intake_fields,
             "source_manifest": rel(manifest, wiki),
             "archived_pdf": rel(archived_pdf, wiki),
             "combined_json": rel(combined_path, wiki),
@@ -1076,7 +1069,6 @@ def main() -> None:
             "crop_assets": len(all_assets),
             "max_pages": args.max_pages,
             "max_bytes": args.max_bytes,
-            "parser": args.parser,
             **(
                 {
                     "parse_quality": rel(parse_quality_path, wiki),
@@ -1087,22 +1079,14 @@ def main() -> None:
             ),
         },
     )
-    gates["1"] = rel(phase1_gate, wiki)
+    run.fail_fields = {}  # Phase 1.5 failures record their own evidence
 
     from domain_library.resolve_ocr_output import resolve
 
     resolved = resolve(slug, wiki)
     if resolved["images_dir_required"] and (not resolved["images_dir"] or not any(Path(resolved["images_dir"]).iterdir())):
-        phase15_gate = write_gate(
-            wiki,
-            slug,
-            "1.5",
-            "FAIL",
-            {"reason": "resolver requires non-empty local images_dir", "resolver": resolved},
-        )
-        gates["1.5"] = rel(phase15_gate, wiki)
-        write_state(wiki, slug, "FAILED", "1.5", ["1"], gates)
-        raise SystemExit(2)
+        run.fail_fields = {"resolver": resolved}
+        raise RuntimeError("resolver requires non-empty local images_dir")
 
     fidelity_output = raw_root / "book_fidelity.md"
     stats_json = gates_dir / "phase-1.5-stats.json"
@@ -1115,30 +1099,19 @@ def main() -> None:
         args.min_fidelity,
     )
     if proc.returncode != 0:
-        phase15_gate = write_gate(
-            wiki,
-            slug,
-            "1.5",
-            "FAIL",
-            {
-                "resolver": resolved,
-                "book_fidelity": rel(fidelity_output, wiki),
-                "stats_json": rel(stats_json, wiki) if stats_json.exists() else "",
-                "exit_code": proc.returncode,
-                "stdout_tail": proc.stdout[-4000:],
-                "stderr_tail": proc.stderr[-4000:],
-            },
-        )
-        gates["1.5"] = rel(phase15_gate, wiki)
-        write_state(wiki, slug, "FAILED", "1.5", ["1"], gates)
-        raise SystemExit(proc.returncode)
+        run.fail_fields = {
+            "resolver": resolved,
+            "book_fidelity": rel(fidelity_output, wiki),
+            "stats_json": rel(stats_json, wiki) if stats_json.exists() else "",
+            "exit_code": proc.returncode,
+            "stdout_tail": proc.stdout[-4000:],
+            "stderr_tail": proc.stderr[-4000:],
+        }
+        raise RuntimeError(f"fidelity reconstructor exited with code {proc.returncode}")
 
     stats = load_json(stats_json) if stats_json.exists() else {}
-    phase15_gate = write_gate(
-        wiki,
-        slug,
+    phase15_gate = run.passed(
         "1.5",
-        "PASS",
         {
             "resolver": resolved,
             "book_fidelity": rel(fidelity_output, wiki),
@@ -1147,22 +1120,14 @@ def main() -> None:
             "stats": stats,
         },
     )
-    gates["1.5"] = rel(phase15_gate, wiki)
-    write_state(wiki, slug, "READY_FOR_2.1", "1.5", ["1", "1.5"], gates)
-
-    print(
-        json.dumps(
-            {
-                "status": "PASS",
-                "slug": slug,
-                "phase_1_gate": gates["1"],
-                "phase_1_5_gate": gates["1.5"],
-                "combined_json": rel(combined_path, wiki),
-                "book_fidelity": rel(fidelity_output, wiki),
-            },
-            indent=2,
-        )
-    )
+    return {
+        "status": "PASS",
+        "slug": slug,
+        "phase_1_gate": phase1_gate,
+        "phase_1_5_gate": phase15_gate,
+        "combined_json": rel(combined_path, wiki),
+        "book_fidelity": rel(fidelity_output, wiki),
+    }
 
 
 if __name__ == "__main__":
