@@ -16,7 +16,7 @@ from collections import defaultdict
 from pathlib import Path
 from domain_library.paths import default_wiki
 from typing import Any
-from domain_library.pipeline.common import write_json
+from domain_library.common import write_json
 
 # Generic English + wiki-structural stopwords only. Book-specific noise
 # tokens (title words, author names) belong in --extra-stopwords, not here.

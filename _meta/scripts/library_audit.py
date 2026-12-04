@@ -31,7 +31,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 from _meta.scripts import scoring_layer
 from _meta.scripts import source_grounding_quality
 from _meta.scripts import wiki_integrity
-from domain_library.pipeline.common import extraction_root, load_state, rel, validate_slug, write_gate, write_json, write_state
+from domain_library.common import extraction_root, load_state, rel, validate_slug, write_gate, write_json, write_state
 
 
 class AuditCheck:

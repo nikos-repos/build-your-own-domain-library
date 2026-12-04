@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 from domain_library.paths import default_wiki
-from domain_library.pipeline.common import gate_path, load_domain_config, load_state, read_json, validate_slug, write_gate, write_state
+from domain_library.common import gate_path, load_domain_config, load_state, read_json, validate_slug, write_gate, write_state
 
 PHASE_ORDER = ("1", "1.5", "2.1", "2.2", "2.3", "2.4", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "4", "5", "post")
 
@@ -181,11 +181,11 @@ def start(args: argparse.Namespace) -> int:
 
 
 def next_command(args: argparse.Namespace) -> int:
-    return run("-m", "domain_library.pipeline.next", "--slug", validate_slug(args.slug))
+    return run("-m", "domain_library.next", "--slug", validate_slug(args.slug))
 
 
 def status(args: argparse.Namespace) -> int:
-    command = ["-m", "domain_library.pipeline.next", "--json"]
+    command = ["-m", "domain_library.next", "--json"]
     command += ["--slug", validate_slug(args.slug)] if args.slug else ["--all"]
     return run(*command)
 

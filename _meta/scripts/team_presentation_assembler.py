@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from domain_library.paths import default_wiki
 
-from domain_library.pipeline.common import configured_lanes
+from domain_library.common import configured_lanes
 
 # Lane files and assembly order come from _meta/config/domain.json lane order and required_sections.
 _LANES = configured_lanes(default_wiki())

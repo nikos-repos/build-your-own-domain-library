@@ -27,7 +27,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from domain_library.paths import default_wiki
-from domain_library.pipeline.cli import pipeline_parser
+from domain_library.common import pipeline_parser
 from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -43,7 +43,7 @@ LANES: dict[str, dict[str, Any]] = {}
 
 ORCHESTRATOR_OUTPUTS = ("orchestrator-vision-enrichment.md", "orchestrator-source-index.md")
 
-from domain_library.pipeline.common import (  # shared plumbing — audit T10
+from domain_library.common import (  # shared plumbing — audit T10
     extraction_root,
     gate_path,
     load_state,
@@ -57,7 +57,7 @@ from domain_library.pipeline.common import (  # shared plumbing — audit T10
     write_gate,
     write_json,
 )
-from domain_library.pipeline import common as pipeline_common
+from domain_library import common as pipeline_common
 
 
 def _load_lanes(wiki: Path) -> None:

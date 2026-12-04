@@ -24,7 +24,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from domain_library.pipeline.common import write_json
+from domain_library.common import write_json
 from typing import List, Dict, Any
 from collections import defaultdict
 

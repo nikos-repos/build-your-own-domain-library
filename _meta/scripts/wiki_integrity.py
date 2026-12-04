@@ -30,7 +30,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from domain_library.paths import default_wiki
-from domain_library.pipeline.common import write_json
+from domain_library.common import write_json
 
 # Well-formed block embed/link, optional |alias.
 BLOCK_LINK_RE = re.compile(r"(!?)\[\[([^\]\[#|]+)#\^([A-Za-z0-9-]+)(?:\|([^\]]*))?\]\]")

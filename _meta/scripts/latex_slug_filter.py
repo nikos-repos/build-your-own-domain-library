@@ -16,7 +16,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from domain_library.pipeline.common import write_json
+from domain_library.common import write_json
 
 
 def is_clean_slug(slug: str) -> bool:

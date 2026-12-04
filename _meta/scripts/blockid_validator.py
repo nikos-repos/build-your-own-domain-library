@@ -18,7 +18,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from domain_library.pipeline.common import write_json
+from domain_library.common import write_json
 from _meta.scripts._minhash import estimated_jaccard, signature, words
 from typing import Set, List, Dict
 

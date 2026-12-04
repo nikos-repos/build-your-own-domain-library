@@ -23,7 +23,7 @@ from pathlib import Path
 from domain_library.paths import default_wiki
 from datetime import datetime
 
-from domain_library.pipeline import common as pipeline_common
+from domain_library import common as pipeline_common
 
 try:
     import yaml

@@ -23,5 +23,5 @@ web = ["markdownify==1.2.2"]
 domain-library = "library:main"
 
 [tool.setuptools]
-packages = ["domain_library", "domain_library.pipeline", "_meta", "_meta.scripts", "_meta.scripts.schemas"]
+packages = ["domain_library", "_meta", "_meta.scripts", "_meta.scripts.schemas"]
 py-modules = ["library"]

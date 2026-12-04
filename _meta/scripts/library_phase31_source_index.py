@@ -10,7 +10,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from domain_library.paths import default_wiki
-from domain_library.pipeline.cli import pipeline_parser
+from domain_library.common import pipeline_parser
 from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -94,7 +94,7 @@ CODE_DATA_PATTERNS = [
 SOURCE_JSON_RE = re.compile(r"<!--\s*source_index_json\s*\n(?P<json>.*?)\n\s*-->", re.DOTALL)
 
 
-from domain_library.pipeline.common import (  # shared plumbing — audit T10
+from domain_library.common import (  # shared plumbing — audit T10
     extraction_root,
     gate_path,
     load_state,
@@ -106,7 +106,7 @@ from domain_library.pipeline.common import (  # shared plumbing — audit T10
     write_gate,
     write_json,
 )
-from domain_library.pipeline import common as pipeline_common
+from domain_library import common as pipeline_common
 
 RUNNER = "library_phase31_source_index.py"
 

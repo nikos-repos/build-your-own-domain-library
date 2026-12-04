@@ -19,7 +19,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from domain_library.paths import default_wiki
-from domain_library.pipeline.cli import pipeline_parser
+from domain_library.common import pipeline_parser
 from typing import Any
 from urllib.parse import unquote, urlparse
 
@@ -63,7 +63,7 @@ PDF_INSPECTOR_PARSER = "firecrawl-pdf-inspector"
 GLM_OCR_PARSER = "glm-ocr"
 
 
-from domain_library.pipeline.common import (  # shared plumbing — audit T10
+from domain_library.common import (  # shared plumbing — audit T10
     extraction_root,
     gate_path,
     record_cost,
@@ -75,7 +75,7 @@ from domain_library.pipeline.common import (  # shared plumbing — audit T10
     write_gate,
     write_json,
 )
-from domain_library.pipeline import common as pipeline_common
+from domain_library import common as pipeline_common
 
 RUNNER = "library_phase1_ocr.py"
 
@@ -366,7 +366,7 @@ def normalize_image_refs(obj: Any, url_map: dict[str, str]) -> Any:
 
 def plan_firecrawl_normalization(inspection: dict[str, Any]) -> dict[str, Any]:
     """Build normalized Firecrawl pages and exact GLM fallback slots."""
-    from domain_library.pipeline.firecrawl_pdf_inspector import validate_inspection
+    from domain_library.firecrawl_pdf_inspector import validate_inspection
 
     inspection = validate_inspection(inspection)
     page_count = inspection["page_count"]
@@ -845,7 +845,7 @@ def main() -> None:
             },
         }
         try:
-            from domain_library.pipeline.firecrawl_pdf_inspector import inspect_pdf
+            from domain_library.firecrawl_pdf_inspector import inspect_pdf
 
             plan = plan_firecrawl_normalization(inspect_pdf(archived_pdf))
             parse_quality = plan["parse_quality"]

@@ -14,7 +14,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from domain_library.paths import default_wiki
-from domain_library.pipeline.cli import pipeline_parser
+from domain_library.common import pipeline_parser
 from typing import Any
 
 from _meta.scripts import pipeline_run_manifest
@@ -39,7 +39,7 @@ RELATED_TO_RE = re.compile(r"^-\s+related_to::", re.MULTILINE)
 LANE_SECTIONS: dict[str, list[str]] = {}
 
 
-from domain_library.pipeline.common import (  # shared plumbing — audit T10
+from domain_library.common import (  # shared plumbing — audit T10
     SLOP_RE,
     extraction_root,
     gate_path,
@@ -55,7 +55,7 @@ from domain_library.pipeline.common import (  # shared plumbing — audit T10
     write_gate,
     write_json,
 )
-from domain_library.pipeline import common as pipeline_common
+from domain_library import common as pipeline_common
 
 
 def _load_lane_sections(wiki: Path) -> None:

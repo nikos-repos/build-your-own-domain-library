@@ -11,9 +11,9 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from domain_library.paths import default_wiki
-from domain_library.pipeline.cli import pipeline_parser
-from domain_library.pipeline.common import rel, validate_slug, write_gate, write_json, write_state
-from domain_library.pipeline.websec import safe_fetch, validate_url
+from domain_library.common import pipeline_parser
+from domain_library.common import rel, validate_slug, write_gate, write_json, write_state
+from domain_library.websec import safe_fetch, validate_url
 
 RUNNER = "library_add.py"
 _ARXIV_ID_RE = re.compile(r"^/(?:abs|pdf)/([^/]+?)(?:\.pdf)?/?$")

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compatibility launcher for the installed Domain Library package."""
 
-from domain_library.pipeline.glm_ocr import *  # noqa: F403
+from domain_library.glm_ocr import *  # noqa: F403
 
 
 if __name__ == "__main__":

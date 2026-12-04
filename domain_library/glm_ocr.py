@@ -25,7 +25,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from domain_library.paths import default_wiki
-from domain_library.pipeline.common import record_cost
+from domain_library.common import record_cost
 
 try:
     import requests

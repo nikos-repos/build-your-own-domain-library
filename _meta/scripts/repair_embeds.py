@@ -30,7 +30,7 @@ import re
 from collections import Counter
 from pathlib import Path
 from domain_library.paths import default_wiki
-from domain_library.pipeline.common import write_json
+from domain_library.common import write_json
 
 BRACKET_RE = re.compile(r"(!?)\[\[([^\]\[#|]+)#\^\[([A-Za-z0-9-]+)\](\]\]\]|\]\])")
 ANCHORLESS_RE = re.compile(r"(!?)\[\[([a-z0-9-]+-ch\d+-\d+)\]\]")

@@ -27,7 +27,7 @@ import re
 import sys
 from pathlib import Path
 from typing import Any
-from domain_library.pipeline.common import write_json
+from domain_library.common import write_json
 from _meta.scripts.html_table_converter import convert_html_table
 
 

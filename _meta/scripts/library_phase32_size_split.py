@@ -17,7 +17,7 @@ from collections import Counter, defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
 from domain_library.paths import default_wiki
-from domain_library.pipeline.cli import pipeline_parser
+from domain_library.common import pipeline_parser
 from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -32,7 +32,7 @@ DEFAULT_WIKI = default_wiki()
 RUNNER = "library_phase32_size_split.py"
 
 
-from domain_library.pipeline.common import (  # shared plumbing — audit T10
+from domain_library.common import (  # shared plumbing — audit T10
     extraction_root,
     gate_path,
     load_state,
@@ -44,7 +44,7 @@ from domain_library.pipeline.common import (  # shared plumbing — audit T10
     write_gate,
     write_json,
 )
-from domain_library.pipeline import common as pipeline_common
+from domain_library import common as pipeline_common
 
 
 def write_state(wiki: Path, slug: str, status: str, current_phase: str, completed: list[str], gates: dict[str, str]) -> None:

@@ -10,6 +10,7 @@ satisfying the llm-wiki rule "after every wiki write, update log.md".
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -247,3 +248,10 @@ def load_domain_config(wiki: Path) -> dict[str, Any]:
 def configured_lanes(wiki: Path) -> dict[str, dict[str, Any]]:
     config = load_domain_config(wiki)
     return {lane["id"]: lane for lane in config["lanes"]}
+
+
+def pipeline_parser(description: str, *, default: Path | None = None) -> argparse.ArgumentParser:
+    """Argument parser shared by phase runners: every runner takes --wiki."""
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("--wiki", default=str(default or default_wiki()), help="Library root")
+    return parser

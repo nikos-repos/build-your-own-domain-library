@@ -578,7 +578,7 @@ def test_phase2_manual_boundaries_write_gates(tmp: Path) -> None:
 def test_websec_rejects_unsafe_urls_redirects_and_oversized_responses(tmp: Path) -> None:
     from urllib.request import Request
 
-    from domain_library.pipeline import websec
+    from domain_library import websec
 
     assert websec.validate_url("http://example.com") == "http://example.com"
     assert websec.validate_url("https://example.com") == "https://example.com"
@@ -644,7 +644,7 @@ def test_library_add_detects_arxiv_and_escapes_yaml(tmp: Path) -> None:
 
 
 def test_fingerprint_paths_are_stable_and_content_addressed(tmp: Path) -> None:
-    from domain_library.pipeline.common import fingerprint_paths
+    from domain_library.common import fingerprint_paths
 
     tree = tmp / "tree"
     tree.mkdir()
@@ -2281,7 +2281,7 @@ def test_pipeline_next_rejects_unknown_state(tmp: Path) -> None:
 
 
 def test_slug_traversal_rejected_before_filesystem_write(tmp: Path) -> None:
-    from domain_library.pipeline import common as pipeline_common
+    from domain_library import common as pipeline_common
     outside = tmp / "escape"
     try:
         pipeline_common.extraction_root(tmp / "wiki", "../../escape")
@@ -2365,7 +2365,7 @@ SIDECAR_INSPECTION_JSON = """
 
 
 def test_firecrawl_sidecar_normalizes_ordered_pages_and_preserves_glm_regions(tmp: Path) -> None:
-    from domain_library.pipeline.firecrawl_pdf_inspector import decode_inspection_json
+    from domain_library.firecrawl_pdf_inspector import decode_inspection_json
     from _meta.scripts import library_phase1_ocr as phase1
 
     plan = phase1.plan_firecrawl_normalization(decode_inspection_json(SIDECAR_INSPECTION_JSON))
@@ -2411,7 +2411,7 @@ def test_firecrawl_sidecar_normalizes_ordered_pages_and_preserves_glm_regions(tm
 
 
 def test_firecrawl_sidecar_rejects_invalid_contracts_and_keeps_glm_normalization(tmp: Path) -> None:
-    from domain_library.pipeline.firecrawl_pdf_inspector import FirecrawlInspectorError, decode_inspection_json
+    from domain_library.firecrawl_pdf_inspector import FirecrawlInspectorError, decode_inspection_json
     from _meta.scripts import library_phase1_ocr as phase1
 
     cases = {
@@ -2448,7 +2448,7 @@ def test_firecrawl_sidecar_rejects_invalid_contracts_and_keeps_glm_normalization
 
 
 def test_atomic_json_write_leaves_no_partial_file(tmp: Path) -> None:
-    from domain_library.pipeline import common as pipeline_common
+    from domain_library import common as pipeline_common
     target = tmp / "state.json"
     pipeline_common.write_json(target, {"status": "PASS"})
     assert json.loads(target.read_text(encoding="utf-8"))["status"] == "PASS"
@@ -2457,7 +2457,7 @@ def test_atomic_json_write_leaves_no_partial_file(tmp: Path) -> None:
 
 def test_cost_ledger_append_and_audit_summary(tmp: Path) -> None:
     from _meta.scripts.library_audit import cost_summary
-    from domain_library.pipeline.common import record_cost
+    from domain_library.common import record_cost
 
     wiki = tmp / "wiki"
     slug = "book-cost"
