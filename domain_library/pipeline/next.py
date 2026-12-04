@@ -26,7 +26,7 @@ import re
 import sys
 from pathlib import Path
 
-from _meta.scripts.pipeline_common import validate_slug
+from domain_library.pipeline.common import validate_slug
 
 # status written by each runner -> (next owner, exact next command template)
 # Command strings mirror agents/orchestrator/skills/domain-library-ingest-pipeline/SKILL.md ("Active
