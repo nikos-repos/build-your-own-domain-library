@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Check documentation against the live repository layout.
-# Usage: bash _meta/scripts/docs_drift_check.sh [library-root]
+# Usage: bash tests/docs_drift_check.sh [library-root]
 # Exit: 0 clean, 2 findings.
 
 set -u
@@ -44,7 +44,7 @@ BANNED='Quant-Library|quantlib_|quantdefs|quantmath|quantexamples|quantwarnings|
 # _meta/**, agents/**, pyproject.toml, requirements files, root docs, etc.);
 # only this checker is excluded, since it defines the banned pattern it
 # searches for.
-HITS=$(git grep -nE "$BANNED" -- . ':(exclude)_meta/scripts/docs_drift_check.sh' || true)
+HITS=$(git grep -nE "$BANNED" -- . ':(exclude)tests/docs_drift_check.sh' || true)
 if [ -n "$HITS" ]; then echo "$HITS"; note "private-era banned string above — remove before release"; fi
 
 echo "== 6. referenced repo paths that do not exist =="

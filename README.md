@@ -29,7 +29,7 @@ cp .env.example .env
 (cd _meta/pdf-inspector-router && cargo build --locked --release)
 domain-library doctor
 python -m tests.library_pipeline_test_suite
-bash _meta/scripts/docs_drift_check.sh .
+bash tests/docs_drift_check.sh .
 ```
 
 the default phase 1 parser is hybrid. the local firecrawl pdf inspector rust sidecar processes each page, then routes pages it cannot parse cleanly to glm-ocr. this limits paid ocr to fallback pages; most books use both engines.

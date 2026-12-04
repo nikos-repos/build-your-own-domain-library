@@ -15,7 +15,7 @@ Keep changes small and prove the user-visible behavior they protect.
 ```bash
 python3 -m compileall -q domain_library
 python -m tests.library_pipeline_test_suite
-bash _meta/scripts/docs_drift_check.sh .
+bash tests/docs_drift_check.sh .
 ```
 
 Changes to page contracts, evidence rules, gate conditions, dependency files,
