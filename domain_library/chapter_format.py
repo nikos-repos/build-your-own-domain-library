@@ -50,17 +50,39 @@ def block_text(lines: list[str], index: int, match: re.Match[str]) -> str:
     text = lines[index][:match.start()].strip()
     if text or lines[index].strip() != match[0]:
         return text
-    previous = index - 1
-    while previous >= 0 and not lines[previous].strip():
-        previous -= 1
-    if previous < 0:
+    start, end = _preceding_block_span(lines, index)
+    if start == end:
         return ""
-    if not lines[previous].lstrip().startswith("|"):
-        return lines[previous].strip()
-    start = previous
-    while start > 0 and lines[start - 1].lstrip().startswith("|"):
-        start -= 1
-    return "\n".join(lines[start:previous + 1])
+    if not lines[start].lstrip().startswith("|"):
+        return lines[start].strip()
+    return "\n".join(lines[start:end])
+
+
+def _preceding_block_span(lines: list[str], end: int) -> tuple[int, int]:
+    while end > 0 and not lines[end - 1].strip():
+        end -= 1
+    if end == 0:
+        return 0, 0
+    start = end - 1
+    if lines[start].lstrip().startswith("|"):
+        while start > 0 and lines[start - 1].lstrip().startswith("|"):
+            start -= 1
+    return start, end
+
+
+def anchored_table_spans(lines: list[str]) -> Iterator[tuple[int, int]]:
+    """Yield the half-open body-line ranges of indivisible anchored tables.
+
+    @cc [label:product] chapter-table-anchor-span
+    The standalone anchor and any intervening blank lines belong to the
+    table above it; a chapter split must keep them together.
+    """
+    pattern = block_pattern()
+    for index, line in enumerate(lines):
+        if line.lstrip().startswith("^") and pattern.fullmatch(line.strip()):
+            start, end = _preceding_block_span(lines, index)
+            if start < end and lines[start].lstrip().startswith("|"):
+                yield start, index + 1
 
 
 def split_frontmatter(lines: list[str]) -> tuple[list[str], list[str]]:

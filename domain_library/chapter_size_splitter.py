@@ -10,11 +10,14 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from bisect import bisect_left
 from datetime import datetime, timezone
+from operator import itemgetter
 from pathlib import Path
 from typing import Any
 
 from domain_library.chapter_format import (
+    anchored_table_spans,
     chapter_number_from_name,
     parse_frontmatter,
     parse_source_range,
@@ -42,19 +45,27 @@ def find_split_points(lines: list[str], max_lines: int, split_window: int = 100)
         raise ValueError("split_window must be non-negative")
     if len(lines) <= max_lines:
         return [0, len(lines)]
+    tables = list(anchored_table_spans(lines))
+    table_start = itemgetter(0)
+
+    def before_table(index: int) -> int:
+        previous = bisect_left(tables, index, key=table_start) - 1
+        if previous >= 0 and index < tables[previous][1]:
+            return tables[previous][0]
+        return index
 
     points = [0]
     pos = 0
     while pos + max_lines < len(lines):
-        target = pos + max_lines
+        target = before_table(pos + max_lines)
+        if target <= pos:
+            raise ValueError(f"anchored table exceeds the chapter part body limit of {max_lines} lines")
         lower = max(pos + 1, target - split_window)
         best = target
         for idx in range(target, lower - 1, -1):
-            if idx > pos and idx <= len(lines) and lines[idx - 1].strip() == "":
+            if not lines[idx - 1].strip() and before_table(idx) == idx:
                 best = idx
                 break
-        if best <= pos:
-            best = target
         points.append(best)
         pos = best
     if points[-1] != len(lines):
