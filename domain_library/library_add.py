@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from domain_library.common import pipeline_parser
-from domain_library.common import rel, validate_slug, write_gate, write_json, write_state
+from domain_library.common import pipeline_parser, rel, validate_slug, write_json
+from domain_library.phases import PhaseRun, run_phase
 from domain_library.websec import safe_fetch, validate_url
 
 RUNNER = "library_add.py"
@@ -109,48 +109,34 @@ def prepare_article(wiki: Path, slug: str, url: str, source_html: str) -> Path:
 
     title = article_title(source_html, slug)
     markdown = html_to_markdown(source_html)
-    article.parent.mkdir(parents=True)
-    article.write_text(
-        f'---\nsource_url: "{_yaml_str(url)}"\ntype: "article"\ntitle: "{_yaml_str(title)}"\n---\n\n# {title}\n\n{markdown}\n',
-        encoding="utf-8",
-    )
 
-    paper_root.mkdir(parents=True)
-    book_fidelity = paper_root / "book_fidelity.md"
-    book_fidelity.write_text(f"# {title}\n\n{markdown}\n", encoding="utf-8")
-    boundaries = paper_root / "chapter-boundaries.json"
-    write_json(
-        boundaries,
-        {
-            "expected_units": 1,
-            "chapters": [{"chapter": 1, "title": title, "line_start": 1, "filename": "ch-01-article.md"}],
-        },
-    )
+    def work(run: PhaseRun) -> Path:
+        """Write the article intake and pass phases 1/1.5 as SKIPPED_NON_PDF (no PDF to parse)."""
+        article.parent.mkdir(parents=True)
+        article.write_text(
+            f'---\nsource_url: "{_yaml_str(url)}"\ntype: "article"\ntitle: "{_yaml_str(title)}"\n---\n\n# {title}\n\n{markdown}\n',
+            encoding="utf-8",
+        )
+        paper_root.mkdir(parents=True)
+        book_fidelity = paper_root / "book_fidelity.md"
+        book_fidelity.write_text(f"# {title}\n\n{markdown}\n", encoding="utf-8")
+        boundaries = paper_root / "chapter-boundaries.json"
+        write_json(
+            boundaries,
+            {
+                "expected_units": 1,
+                "chapters": [{"chapter": 1, "title": title, "line_start": 1, "filename": "ch-01-article.md"}],
+            },
+        )
+        run.passed("1", {"mode": "SKIPPED_NON_PDF", "source_url": url, "article": rel(article, wiki), "markdown": rel(book_fidelity, wiki)})
+        run.passed(
+            "1.5",
+            {"mode": "SKIPPED_NON_PDF", "article": rel(article, wiki), "book_fidelity": rel(book_fidelity, wiki), "chapter_boundaries": rel(boundaries, wiki)},
+        )
+        return article
 
-    phase1 = write_gate(
-        wiki,
-        slug,
-        "1",
-        "PASS",
-        {"mode": "SKIPPED_NON_PDF", "source_url": url, "article": rel(article, wiki), "markdown": rel(book_fidelity, wiki)},
-    )
-    phase15 = write_gate(
-        wiki,
-        slug,
-        "1.5",
-        "PASS",
-        {"mode": "SKIPPED_NON_PDF", "article": rel(article, wiki), "book_fidelity": rel(book_fidelity, wiki), "chapter_boundaries": rel(boundaries, wiki)},
-    )
-    write_state(
-        wiki,
-        slug,
-        "READY_FOR_2.1",
-        "1.5",
-        ["1", "1.5"],
-        {"1": rel(phase1, wiki), "1.5": rel(phase15, wiki)},
-        runner=RUNNER,
-    )
-    return article
+    # Article intakes have never recorded a failure: a refusal or error leaves gates and state alone.
+    return run_phase("1", wiki, slug, work, runner=RUNNER, record_failures=False)
 
 
 def ingest(url: str, wiki: Path, slug: str | None = None) -> IngestResult:

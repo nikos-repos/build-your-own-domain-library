@@ -152,6 +152,7 @@ class PhaseRun:
         wiki: Path,
         slug: str,
         phases: tuple[Phase, ...],
+        runner: str,
         admit_statuses: frozenset[str] | None,
         report_path: Path | None,
         report: dict[str, Any],
@@ -161,6 +162,7 @@ class PhaseRun:
         self.wiki = wiki
         self.slug = slug
         self.phases = phases
+        self.runner = runner  # name recorded in state and the log
         self.admit_statuses = admit_statuses  # when set, the only statuses (at its phases) that admit the run
         self.report_path = report_path
         self.report = report  # the phase report as last built; marked FAIL on failure
@@ -208,7 +210,7 @@ class PhaseRun:
     def finish(self) -> None:
         current = self.written[-1] if self.written else self.phases[0].id
         status = self.status or status_after(self.written[-1])
-        write_state(self.wiki, self.slug, status, current, self.completed, self.gates, runner=f"{self.phases[0].runner}.py")
+        write_state(self.wiki, self.slug, status, current, self.completed, self.gates, runner=self.runner)
 
     def fail(self, exc: Exception) -> NoReturn:
         phase = next((p.id for p in self.phases if p.id not in self.written), self.phases[-1].id)
@@ -228,7 +230,7 @@ class PhaseRun:
         gates.update(self.gates)
         completed = [str(x) for x in prior.get("completed_phases") or []]
         completed += [p for p in self.completed if p not in completed]
-        write_state(self.wiki, self.slug, "FAILED", phase, completed, gates, runner=f"{self.phases[0].runner}.py")
+        write_state(self.wiki, self.slug, "FAILED", phase, completed, gates, runner=self.runner)
         print(f"ERROR: {exc}", file=sys.stderr)
         raise SystemExit(2)
 
@@ -248,6 +250,7 @@ def run_phase(
     report_key: str = "report",
     fail_fields: dict[str, Any] | None = None,
     record_failures: bool = True,
+    runner: str | None = None,
 ) -> T:
     """Admit, run and record one runner's phases, starting at phase `first`.
 
@@ -267,11 +270,22 @@ def run_phase(
     `fail_fields`), a FAILED state merged with the on-disk gates and completed
     phases, `ERROR: <reason>` on stderr, exit 2. With `report_path`, the FAIL
     gate's `report_key` field names the report and an unfailed `run.report` is
-    rewritten as FAIL.
+    rewritten as FAIL. State and log record `runner` (default: the phase row's
+    runner module), for a second entry point to the same rows.
     """
-    runner = PHASES[PHASE_IDS.index(first)].runner
-    phases = tuple(phase for phase in PHASES if phase.runner == runner)
-    run = PhaseRun(wiki, slug, phases, admit, report_path, {} if report is None else report, report_key, fail_fields or {})
+    module = PHASES[PHASE_IDS.index(first)].runner
+    phases = tuple(phase for phase in PHASES if phase.runner == module)
+    run = PhaseRun(
+        wiki,
+        slug,
+        phases,
+        runner or f"{module}.py",
+        admit,
+        report_path,
+        {} if report is None else report,
+        report_key,
+        fail_fields or {},
+    )
     try:
         run.admit()
         result = work(run)
