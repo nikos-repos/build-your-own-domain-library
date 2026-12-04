@@ -20,7 +20,7 @@
 | ----------------------- | -------------- | --------------------------------------------- |
 | `ch-01-introduction.md` | `ch01`         | `_meta/extractions/<slug>/team-ch01/`         |
 | `ch-08-risk-part2.md`   | `ch08-part02`  | `_meta/extractions/<slug>/team-ch08-part02/`  |
-| `part-001.md`           | `ch00-part001` | `_meta/extractions/<slug>/team-ch00-part001/` |
+| `ch-01-opening-part01.md` | `ch01-part01` | `_meta/extractions/<slug>/team-ch01-part01/` |
 
 Block IDs remain compatible: `^<slug>-chNN-####`. Bare fallback chunks use `ch00` with a global counter across all fallback files.
 

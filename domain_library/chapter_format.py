@@ -105,8 +105,8 @@ def parse_source_range(value: str) -> tuple[int, int] | None:
 def chapter_filename(title: str, chapter: int, kind: str = "chapter") -> str:
     safe = re.sub(r"[^\w\s-]", "", title).strip().lower()
     safe = (re.sub(r"[-\s]+", "-", safe).strip("-") or "untitled")[:60]
-    prefix = f"part-{chapter:03d}" if kind == "part" else f"ch-{chapter:02d}"
-    return f"{prefix}-{safe}.md"
+    suffix = f"-part{chapter:02d}" if kind == "part" else ""
+    return f"ch-{chapter:02d}-{safe}{suffix}.md"
 
 
 def is_bare_fallback_chunk(path: Path) -> bool:
@@ -129,14 +129,6 @@ def part_path_for(path: Path, part_num: int) -> Path:
 
 def _unit_id(chapter: int, part: int | None) -> str:
     return f"ch{chapter:02d}" + (f"-part{part:02d}" if part is not None else "")
-
-
-def unit_id_for(chapter: int, path: Path) -> str:
-    part = part_number(path)
-    # The chapter splitter can also render a legacy, titled part-NNN file.
-    if part is None and (prefix := _PART_TOKEN.match(path.stem)):
-        part = int(prefix[1])
-    return _unit_id(chapter, part)
 
 
 def chapter_number_from_name(path: Path) -> int | None:

@@ -15,7 +15,7 @@ import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from domain_library.chapter_format import chapter_filename, render_frontmatter, unit_id_for
+from domain_library.chapter_format import chapter_filename, parse_unit, render_frontmatter
 from domain_library.common import write_json
 from typing import Any
 
@@ -241,7 +241,10 @@ def split_chapters(
         chunk_lines = lines[boundary.line_start:boundary.line_end]
         if not chunk_lines:
             raise ValueError(f"empty chapter split for {boundary.title!r}")
-        unit_id = unit_id_for(boundary.chapter, out_path)
+        unit = parse_unit(out_path)
+        if unit is None or unit[0] != boundary.chapter:
+            raise ValueError(f"chapter {boundary.chapter} has a noncanonical filename: {filename}")
+        unit_id = unit[2]
         frontmatter = render_frontmatter({
             "source": f"[[{slug}]]",
             "chapter": boundary.chapter,
