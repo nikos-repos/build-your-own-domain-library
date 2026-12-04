@@ -5,107 +5,104 @@ Canonical Phase 2.4 behavior:
 - source OCR paths come from `resolve_ocr_output.py`;
 - chapter image assets live centrally under `chapters/images/`;
 - chapter markdown refs are rewritten to `images/<filename>`;
-- remote/data refs are reportable failures in the gated runner.
+- nonlocal refs are reportable failures in the gated runner.
 """
 from __future__ import annotations
 
 import argparse
+import filecmp
 import json
-import os
 import re
 import shutil
+from collections.abc import Iterator
+from itertools import count
 from pathlib import Path
 from typing import Any
 
-IMAGE_RE = re.compile(r"!\[(?P<alt>[^\]]*)\]\((?P<ref>[^)]+)\)")
-REMOTE_PREFIXES = ("http://", "https://", "data:")
+from domain_library.chapter_format import IMAGE_REF_RE, parse_image_ref
+
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 IMAGE_KEYS = {"image_path", "img_path", "file_url", "url", "source_url", "content"}
 
 
-def strip_ref(raw: str) -> str:
-    raw = raw.strip().strip('"').strip("'")
-    if " " in raw and not raw.startswith(("/", "./", "../")):
-        raw = raw.split()[0]
-    return raw
+def _image_name(ref: str) -> str:
+    _, local_path = parse_image_ref(ref)
+    if not local_path:
+        return ""
+    path = Path(local_path)
+    return path.name if path.suffix.lower() in IMAGE_EXTENSIONS else ""
 
 
-def fs_ref(raw: str) -> str:
-    return strip_ref(raw).split("#", 1)[0].split("?", 1)[0]
-
-
-def is_remote(raw: str) -> bool:
-    return strip_ref(raw).lower().startswith(REMOTE_PREFIXES)
-
-
-def looks_like_image_path(value: str) -> bool:
-    low = value.lower()
-    if low.startswith(("http://", "https://")):
-        return False
-    path = fs_ref(value)
-    return Path(path).suffix.lower() in IMAGE_EXTENSIONS and ("/" in path or path)
-
-
-def image_basename(value: str) -> str:
-    return Path(fs_ref(value)).name
-
-
-def iter_json_images(obj: Any) -> list[str]:
-    refs: list[str] = []
+def _iter_ocr_image_names(obj: Any) -> Iterator[str]:
     if isinstance(obj, dict):
         for key, value in obj.items():
-            if isinstance(value, str) and key in IMAGE_KEYS and looks_like_image_path(value):
-                refs.append(value)
+            if isinstance(value, str) and key in IMAGE_KEYS and (name := _image_name(value)):
+                yield name
             else:
-                refs.extend(iter_json_images(value))
+                yield from _iter_ocr_image_names(value)
     elif isinstance(obj, list):
         for item in obj:
-            refs.extend(iter_json_images(item))
+            yield from _iter_ocr_image_names(item)
     elif isinstance(obj, str):
-        for match in IMAGE_RE.finditer(obj):
-            ref = match.group("ref")
-            if looks_like_image_path(ref):
-                refs.append(ref)
-    return refs
+        for match in IMAGE_REF_RE.finditer(obj):
+            if name := _image_name(match["ref"]):
+                yield name
 
 
-def collect_ocr_images(json_path: Path, images_dir: Path | None = None) -> dict[str, dict[str, Any]]:
-    data = json.loads(json_path.read_text(encoding="utf-8"))
-    refs = iter_json_images(data)
-    out: dict[str, dict[str, Any]] = {}
-    for ref in refs:
-        name = image_basename(ref)
-        if not name:
-            continue
-        source = images_dir / name if images_dir else Path(fs_ref(ref))
-        out.setdefault(name, {"name": name, "refs": [], "source": str(source), "exists": source.exists() if images_dir else Path(fs_ref(ref)).exists()})
-        out[name]["refs"].append(ref)
+def collect_ocr_images(json_path: Path, images_dir: Path | None = None) -> set[str]:
+    names = set(_iter_ocr_image_names(json.loads(json_path.read_text(encoding="utf-8"))))
     if images_dir and images_dir.exists():
-        for path in sorted(images_dir.iterdir()):
-            if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS and not path.name.endswith(":Zone.Identifier"):
-                out.setdefault(path.name, {"name": path.name, "refs": [], "source": str(path), "exists": True})
-    return out
+        names.update(
+            path.name for path in images_dir.iterdir()
+            if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS
+        )
+    return names
 
 
 def chapter_files(chapters_dir: Path) -> list[Path]:
     return sorted(p for p in chapters_dir.glob("*.md") if ".orig." not in p.name)
 
 
-def resolve_source(ref: str, md: Path, ocr_images_dir: Path | None) -> tuple[Path | None, str]:
-    path_ref = fs_ref(ref)
-    if not path_ref:
-        return None, "empty ref"
-    candidate = Path(path_ref)
-    if not candidate.is_absolute():
-        candidate = md.parent / path_ref
-    if candidate.exists():
-        return candidate, "chapter-local"
+def _resolve_source(path: Path, md: Path, ocr_images_dir: Path | None) -> Path | None:
+    candidate = md.parent / path
+    if candidate.is_file():
+        return candidate
     if ocr_images_dir:
-        name = Path(path_ref).name
-        ocr_candidate = ocr_images_dir / name
-        if ocr_candidate.exists():
-            return ocr_candidate, "ocr-images"
-    return None, "missing"
+        if len(path.parts) > 1 and not path.is_absolute() and ".." not in path.parts:
+            candidate = ocr_images_dir / path
+            if candidate.is_file():
+                return candidate
+        candidate = ocr_images_dir / path.name
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _reserve_destination(source: Path, target: Path, reservations: dict[Path, Path]) -> tuple[Path, bool]:
+    """Pick a collision-free target, including copies planned only in dry-run.
+
+    @cc [label:product] chapter-image-collisions
+    Different assets cannot replace each other because their basenames match.
+    An existing destination can be reused when it already has the wanted bytes.
+    """
+    for suffix in count(1):
+        candidate = target if suffix == 1 else target.with_name(f"{target.stem}-{suffix}{target.suffix}")
+        reserved = reservations.get(candidate)
+        if reserved is not None:
+            if reserved == source:
+                return candidate, False
+            continue
+        if candidate.is_symlink() and candidate.resolve() != source:
+            continue
+        if candidate.exists():
+            if not candidate.is_file():
+                continue
+            if candidate.resolve() != source and not filecmp.cmp(source, candidate, shallow=False):
+                continue
+            reservations[candidate] = source
+            return candidate, False
+        reservations[candidate] = source
+        return candidate, True
 
 
 def map_chapter_images(
@@ -119,15 +116,15 @@ def map_chapter_images(
     if not chapters_dir.exists():
         raise FileNotFoundError(f"chapters directory not found: {chapters_dir}")
     central_dir = chapters_dir / central_dir_name
-    ocr_images = collect_ocr_images(ocr_json, ocr_images_dir) if ocr_json and ocr_json.exists() else {}
+    ocr_images = collect_ocr_images(ocr_json, ocr_images_dir) if ocr_json and ocr_json.exists() else set()
     files = chapter_files(chapters_dir)
     updates: list[dict[str, Any]] = []
     missing: list[dict[str, Any]] = []
     remote: list[dict[str, Any]] = []
-    resolved: list[dict[str, Any]] = []
     copied = 0
     rewritten = 0
     refs_seen: set[str] = set()
+    reservations: dict[Path, Path] = {}
 
     for md in files:
         text = md.read_text(encoding="utf-8", errors="replace")
@@ -135,38 +132,37 @@ def map_chapter_images(
 
         def replace(match: re.Match[str]) -> str:
             nonlocal copied, rewritten, changed
-            alt = match.group("alt")
-            raw_ref = match.group("ref")
-            cleaned = strip_ref(raw_ref)
-            if is_remote(cleaned):
+            cleaned, local_path = parse_image_ref(match["ref"])
+            if local_path is None:
                 remote.append({"file": str(md), "ref": cleaned})
                 return match.group(0)
-            source, reason = resolve_source(cleaned, md, ocr_images_dir)
-            name = image_basename(cleaned)
-            if not source or not name:
-                missing.append({"file": str(md), "ref": cleaned, "reason": reason})
-                return match.group(0)
-            refs_seen.add(name)
-            target = central_dir / name
-            new_ref = f"{central_dir_name}/{name}"
-            if not dry_run:
+            path = Path(local_path)
+            if not path.name:
+                missing.append({"file": str(md), "ref": cleaned, "reason": "empty ref"})
+                return match[0]
+            source = _resolve_source(path, md, ocr_images_dir)
+            if source is None:
+                missing.append({"file": str(md), "ref": cleaned, "reason": "missing"})
+                return match[0]
+            refs_seen.add(path.name)
+            target, needs_copy = _reserve_destination(source.resolve(), central_dir / path.name, reservations)
+            new_ref = f"{central_dir_name}/{target.name}"
+            if needs_copy and not dry_run:
                 central_dir.mkdir(parents=True, exist_ok=True)
-                if source.resolve() != target.resolve() and (not target.exists() or target.stat().st_size == 0):
-                    shutil.copy2(source, target)
-                    copied += 1
+                shutil.copy2(source, target)
+                copied += 1
             if cleaned != new_ref:
                 rewritten += 1
                 changed = True
                 updates.append({"file": str(md), "old_ref": cleaned, "new_ref": new_ref, "source": str(source), "target": str(target)})
-                return f"![{alt}]({new_ref})"
-            resolved.append({"file": str(md), "ref": cleaned, "resolved": str(target if cleaned == new_ref else source)})
+                return f"![{match['alt']}]({new_ref})"
             return match.group(0)
 
-        new_text = IMAGE_RE.sub(replace, text)
+        new_text = IMAGE_REF_RE.sub(replace, text)
         if changed and not dry_run:
             md.write_text(new_text, encoding="utf-8")
 
-    unreferenced_ocr = sorted(name for name in ocr_images if name not in refs_seen)
+    unreferenced_ocr = sorted(ocr_images - refs_seen)
     return {
         "status": "PASS" if not missing and not remote else "FAIL",
         "chapters_dir": str(chapters_dir),
@@ -175,7 +171,7 @@ def map_chapter_images(
         "ocr_images_dir": str(ocr_images_dir) if ocr_images_dir else "",
         "ocr_json": str(ocr_json) if ocr_json else "",
         "ocr_image_count": len(ocr_images),
-        "chapter_image_refs": len(refs_seen) + len(missing) + len(remote),
+        "chapter_image_refs": len(reservations) + len(missing) + len(remote),
         "copied": copied,
         "rewritten": rewritten,
         "missing": len(missing),
