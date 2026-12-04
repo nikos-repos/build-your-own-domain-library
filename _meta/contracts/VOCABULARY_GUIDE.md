@@ -168,6 +168,12 @@ A file with two `in_domain::` lines belongs to two domains. A file with two `der
 - `derived_from::[[source-document]]` — concept node was developed from that source
 - `extracted_from::[[source-document]]` — pulled directly out of that document and reserved for backlinks to the raw version of a source document.
 
+**Evidence** (which source block supports this part of the concept?):
+
+- `defined_by::[[raw/papers/<book-slug>/chapters/<chapter-file>#^<block-id>]]` — that source block gives the concept's definition
+- `formulated_by::[[raw/papers/<book-slug>/chapters/<chapter-file>#^<block-id>]]` — that source block gives its equation, formula, or model
+- `warned_by::[[raw/papers/<book-slug>/chapters/<chapter-file>#^<block-id>]]` — that source block gives a caveat, limitation, or risk
+
 **Structural** (how does this relate?):
 
 - `implements_this::[[pattern-or-decision]]` — enacts pattern established in existing concept node
@@ -188,6 +194,10 @@ A file with two `in_domain::` lines belongs to two domains. A file with two `der
 - `proposes::[[candidate-hypothesis]]` — this inquiry puts forward that untested hypothesis
 - `use_for::[[future-scenario]]` — this scenario imagines consequences of those forces or drivers
 - `signaled_by::[[observable-development]]` — this scenario would be confirmed by that observable development
+
+**Fallback** (no declared predicate fits):
+
+- `relates_to::[[other-concept]]` — last resort only; always add an annotation naming the actual relationship
 
 Every predicate on a page MUST be in this vocabulary OR added here first. Synonym predicates forbidden.
 

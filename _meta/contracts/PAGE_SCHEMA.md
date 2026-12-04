@@ -100,11 +100,15 @@ Predicates are **underscored**, lowercase, and preferred to be multi-word.
 
 **Progeny:** `derived_from::`, `extracted_from::`
 
+**Evidence:** `defined_by::`, `formulated_by::`, `warned_by::` — the source block that gives the concept's definition, its formula or model, or a caveat. Targets follow the evidence-link rules below.
+
 **Structural:** `implements_this::`, `extends_upon::`, `contradicts::`, `composes_with::`,
 
 **Lifecycle:** `supersedes::`, `superseded_by::`, `folded_into::`, `validated_by::`, `invalidated_by::`
 
 **Pre-Generative:** `proposes::`, `use_for::`, `signaled_by::`
+
+**Fallback:** `relates_to::` — last resort when no declared predicate names the relationship; always add an annotation that does.
 
 **Rules:** Every predicate on a page <u>MUST</u> be in this vocabulary OR *added here* first. Synonym predicates forbidden.
 
