@@ -12,7 +12,6 @@ Usage:
 from __future__ import annotations
 
 import re
-import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from domain_library.common import pipeline_parser
@@ -47,16 +46,22 @@ def rebuild(wiki: Path) -> str:
     return text.rstrip() + "\n"
 
 
+def write_index(wiki: Path) -> str:
+    """Write the live concept catalog without altering other index sections."""
+    text = rebuild(wiki)
+    (wiki / "index.md").write_text(text, encoding="utf-8")
+    return text
+
+
 def main() -> None:
     ap = pipeline_parser("Regenerate index.md from concepts/")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
     wiki = args.wiki
-    new_text = rebuild(wiki)
     if args.dry_run:
-        print(new_text)
+        print(rebuild(wiki))
         return
-    (wiki / "index.md").write_text(new_text, encoding="utf-8")
+    new_text = write_index(wiki)
     count = new_text.count("- [[")
     pipeline_common.append_log(wiki, "sync", f"index.md regenerated ({count} linked pages)", "rebuild_index.py")
     print(f"index.md regenerated: {count} links")

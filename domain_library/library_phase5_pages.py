@@ -21,6 +21,7 @@ from typing import Any
 
 
 from domain_library import latex_slug_filter
+from domain_library import rebuild_index
 from domain_library import team_presentation_assembler as presentation_assembler
 from domain_library import wiki_integrity
 from domain_library.chapter_format import iter_block_definitions
@@ -428,25 +429,6 @@ def validate_page(path: Path, wiki: Path, tenant: str, source_slug: str, concept
     }
 
 
-def update_index(wiki: Path, page_paths: list[Path]) -> None:
-    index = wiki / "index.md"
-    if index.exists():
-        text = index.read_text(encoding="utf-8", errors="replace")
-    else:
-        text = "# Domain Library Index\n"
-    if "## Extracted Concepts" not in text:
-        text = text.rstrip() + "\n\n## Extracted Concepts\n"
-    lines = text.rstrip().splitlines()
-    existing = set(re.findall(r"\[\[([^\]]+)\]\]", text))
-    additions = []
-    for path in sorted(page_paths, key=lambda p: p.stem):
-        if path.stem not in existing:
-            additions.append(f"- [[{path.stem}]]")
-    if additions:
-        lines.extend(additions)
-    index.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
-
-
 def append_log(wiki: Path, source_slug: str, page_paths: list[Path]) -> None:
     pages = ", ".join(f"`{path.stem}`" for path in sorted(page_paths, key=lambda p: p.stem))
     pipeline_common.append_log(wiki, "create", f"{len(page_paths)} concept page(s) for `{source_slug}`: {pages}", RUNNER)
@@ -512,7 +494,7 @@ def build_pages(wiki: Path, source_slug: str, force: bool) -> tuple[dict[str, An
         written.append(page_path)
 
     if written:
-        update_index(wiki, written)
+        rebuild_index.write_index(wiki)
         append_log(wiki, source_slug, written)
 
     report = {
