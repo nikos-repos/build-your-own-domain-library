@@ -46,7 +46,9 @@ and `by_phase` data in its `cost` field. USD conversion is out of scope.
 
 `PASS` gates may record `input_fingerprints`: deterministic SHA-256 digests of
 the files a runner consumed. A runner may print `SKIP (unchanged)` only when
-its current fingerprints exactly match its own `PASS` gate.
+its current fingerprints exactly match its own `PASS` gate and the outputs that
+gate describes are still valid. After `rerun`, Phase 2 restores a `STALE` gate
+whose `previous` record passes the same test instead of re-splitting chapters.
 
 Use `domain-library rerun --slug "$SLUG" --from <phase> --yes` to mark the
 selected phase and later existing gates `STALE`. It preserves every prior gate

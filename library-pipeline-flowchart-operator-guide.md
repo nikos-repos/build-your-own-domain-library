@@ -16,8 +16,11 @@ files.
 
 Phase 2 records SHA-256 fingerprints for `book_fidelity.md` and the active
 `chapter-boundaries.json`, when present. A repeated invocation with matching
-inputs prints `SKIP (unchanged)` before it touches state, gates, manifests, or
-chapters. This is distinct from `--force`, which retains its documented
+inputs and an intact chapters directory and manifest prints `SKIP (unchanged)`
+before it touches state, gates, manifests, or chapters. After
+`domain-library rerun --from 2.1` or `--from 2.2`, the same match restores the
+`STALE` 2.1/2.2 gates to `PASS` and advances state to `READY_FOR_2.3` without
+re-splitting. This is distinct from `--force`, which retains its documented
 overwrite behavior.
 
 Specialist JSON claims use `EXTRACTED`, `INFERRED`, or `AMBIGUOUS` confidence.

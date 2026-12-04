@@ -23,8 +23,6 @@ import hashlib
 import json
 import os
 import re
-import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from domain_library.common import pipeline_parser
 from typing import Any
@@ -37,25 +35,9 @@ RUNNER = "library_phase33_dispatch.py"
 
 ORCHESTRATOR_OUTPUTS = ("orchestrator-vision-enrichment.md", "orchestrator-source-index.md")
 
-from domain_library.common import (  # shared plumbing — audit T10
-    extraction_root,
-    gate_path,
-    load_state,
-    read_json,
-    record_cost,
-    rel,
-    resolve_path,
-    schema_dir,
-    state_path,
-    utc_now,
-    write_gate,
-    write_json,
-)
+from domain_library.common import extraction_root, read_json, record_cost, rel, resolve_path, schema_dir, utc_now, write_json
 from domain_library import common as pipeline_common
-
-
-def write_state(wiki: Path, slug: str, status: str, current_phase: str, completed: list[str], gates: dict[str, str]) -> None:
-    pipeline_common.write_state(wiki, slug, status, current_phase, completed, gates, runner=RUNNER)
+from domain_library.phases import PhaseRun, run_phase
 
 
 def report_path(wiki: Path, slug: str) -> Path:
@@ -70,22 +52,11 @@ def assignment_dir(wiki: Path, slug: str) -> Path:
     return extraction_root(wiki, slug) / "dispatch" / "phase-3.3-assignments"
 
 
-def preflight_phase32(wiki: Path, slug: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    state = load_state(wiki, slug)
-    gate = gate_path(wiki, slug, "3.2")
-    if not gate.exists():
-        raise FileNotFoundError(f"Phase 3.2 gate not found: {gate}")
-    gate_data = read_json(gate)
-    if gate_data.get("status") != "PASS":
-        raise RuntimeError(f"Phase 3.2 gate is not PASS: {gate}")
-    completed = set(str(x) for x in state.get("completed_phases", []))
-    if "3.2" not in completed:
-        raise RuntimeError("pipeline-state.json does not mark Phase 3.2 complete")
-    if state.get("status") not in {"READY_FOR_3.3", "IN_PROGRESS"}:
-        raise RuntimeError(f"pipeline-state status is not ready for Phase 3.3: {state.get('status')}")
-    size_report = gate_data.get("report")
+def check_size_report(wiki: Path, phase32_gate: dict[str, Any]) -> None:
+    """Dispatch only units produced by a PASS zero-overlap Phase 3.2 size split."""
+    size_report = phase32_gate.get("report")
     if isinstance(size_report, str) and size_report:
-        size_path = wiki / size_report if not Path(size_report).is_absolute() else Path(size_report)
+        size_path = resolve_path(size_report, wiki)
         if not size_path.exists():
             raise FileNotFoundError(f"Phase 3.2 size report not found: {size_path}")
         size_data = read_json(size_path)
@@ -93,7 +64,6 @@ def preflight_phase32(wiki: Path, slug: str) -> tuple[dict[str, Any], dict[str, 
             raise RuntimeError(f"Phase 3.2 size report is not PASS: {size_path}")
         if size_data.get("overlap") != 0:
             raise RuntimeError("Phase 3.2 size report did not enforce zero overlap")
-    return state, gate_data
 
 
 def active_markdown_files(chapters_dir: Path) -> list[Path]:
@@ -405,18 +375,14 @@ def fail_if_existing_outputs(wiki: Path, slug: str, lanes: dict[str, dict[str, A
         raise FileExistsError(f"specialist outputs already exist; use --allow-existing-outputs only for intentional recovery: {existing[:10]}")
 
 
-def prepare(args: argparse.Namespace, agent_dir: Path) -> None:
+def prepare(args: argparse.Namespace, agent_dir: Path) -> dict[str, Any]:
     wiki = args.wiki
-    lanes = pipeline_common.configured_lanes(wiki)
     slug = pipeline_common.validate_slug(args.slug)
-    raw_root = wiki / "raw" / "papers" / slug
-    chapters_dir = raw_root / "chapters"
-    gates: dict[str, str] = {}
-    completed: list[str] = []
-    try:
-        state, phase32_gate = preflight_phase32(wiki, slug)
-        gates.update({str(k): str(v) for k, v in state.get("gates", {}).items()})
-        completed = [str(x) for x in state.get("completed_phases", [])]
+    chapters_dir = wiki / "raw" / "papers" / slug / "chapters"
+
+    def work(run: PhaseRun) -> dict[str, Any]:
+        check_size_report(wiki, run.previous_gate)
+        lanes = pipeline_common.configured_lanes(wiki)
         if not chapters_dir.exists():
             raise FileNotFoundError(f"chapters directory not found: {chapters_dir}")
         agent_profiles = validate_agent_profiles(lanes, agent_dir)
@@ -424,35 +390,25 @@ def prepare(args: argparse.Namespace, agent_dir: Path) -> None:
         fail_if_existing_outputs(wiki, slug, lanes, units, args.allow_existing_outputs)
         unit_rows = validate_prerequisites(wiki, slug, units)
         payload = build_prepare_payload(wiki, slug, lanes, units, unit_rows, args.batch_size, agent_profiles)
-        payload["phase_3_2_gate"] = phase32_gate
+        payload["phase_3_2_gate"] = run.previous_gate
         write_json(plan_path(wiki, slug), payload)
         ready_report = {k: v for k, v in payload.items() if k != "task_tool_payload"}
         ready_report["status"] = "READY_FOR_DISPATCH"
         ready_report["plan"] = rel(plan_path(wiki, slug), wiki)
         write_json(report_path(wiki, slug), ready_report)
-        write_state(wiki, slug, "IN_PROGRESS", "3.3", completed, gates)
-    except Exception as exc:
-        fail_gate = write_gate(wiki, slug, "3.3", "FAIL", {"reason": str(exc), "stage": "prepare"})
-        gates["3.3"] = rel(fail_gate, wiki)
-        write_state(wiki, slug, "FAILED", "3.3", completed, gates)
-        print(f"ERROR: {exc}", file=sys.stderr)
-        raise SystemExit(2)
+        run.status = "IN_PROGRESS"  # the operator dispatches next; --record writes the gate
+        return {
+            "status": "READY_FOR_DISPATCH",
+            "slug": slug,
+            "plan": rel(plan_path(wiki, slug), wiki),
+            "report": rel(report_path(wiki, slug), wiki),
+            "task_count": payload["task_count"],
+            "unit_count": payload["unit_count"],
+            "chapter_batch_count": payload["chapter_batch_count"],
+            "agent_mode": payload["agent_mode"],
+        }
 
-    print(
-        json.dumps(
-            {
-                "status": "READY_FOR_DISPATCH",
-                "slug": slug,
-                "plan": rel(plan_path(wiki, slug), wiki),
-                "report": rel(report_path(wiki, slug), wiki),
-                "task_count": payload["task_count"],
-                "unit_count": payload["unit_count"],
-                "chapter_batch_count": payload["chapter_batch_count"],
-                "agent_mode": payload["agent_mode"],
-            },
-            indent=2,
-        )
-    )
+    return run_phase("3.3", wiki, slug, work, fail_fields={"stage": "prepare"})
 
 
 def normalize_dispatch_records(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -500,15 +456,12 @@ def optional_tokens(value: Any, field: str) -> int | None:
     return int(value)
 
 
-def record(args: argparse.Namespace) -> None:
+def record(args: argparse.Namespace) -> dict[str, Any]:
     wiki = args.wiki
     slug = pipeline_common.validate_slug(args.slug)
-    gates: dict[str, str] = {}
-    completed: list[str] = []
-    try:
-        state, phase32_gate = preflight_phase32(wiki, slug)
-        gates.update({str(k): str(v) for k, v in state.get("gates", {}).items()})
-        completed = [str(x) for x in state.get("completed_phases", [])]
+
+    def work(run: PhaseRun) -> dict[str, Any]:
+        check_size_report(wiki, run.previous_gate)
         plan = plan_path(wiki, slug)
         if not plan.exists():
             raise FileNotFoundError(f"dispatch plan not found; run --prepare first: {plan}")
@@ -586,7 +539,7 @@ def record(args: argparse.Namespace) -> None:
             "agents": payload.get("agents", []),
             "agent_profiles": payload.get("agent_profiles", {}),
             "unit_mode": payload.get("unit_mode", "chapter-batches"),
-            "phase_3_2_gate": phase32_gate,
+            "phase_3_2_gate": run.previous_gate,
             "plan": rel(plan, wiki),
             "dispatch_result": rel(dispatch_result_path, wiki),
             "unit_count": payload.get("unit_count"),
@@ -599,45 +552,28 @@ def record(args: argparse.Namespace) -> None:
             "failures": [],
         }
         write_json(report_path(wiki, slug), final_report)
-        phase33_gate = write_gate(
-            wiki,
-            slug,
+        gate = run.passed(
             "3.3",
-            "PASS",
             {
                 "report": rel(report_path(wiki, slug), wiki),
-                "phase_3_2_gate": phase32_gate,
+                "phase_3_2_gate": run.previous_gate,
                 "dispatch_model": payload.get("dispatch_model"),
                 "unit_count": payload.get("unit_count"),
                 "lane_count": payload.get("lane_count"),
                 "task_count": len(tasks),
             },
         )
-        gates["3.3"] = rel(phase33_gate, wiki)
-        if "3.3" not in completed:
-            completed.append("3.3")
-        write_state(wiki, slug, "READY_FOR_3.4", "3.3", completed, gates)
-    except Exception as exc:
-        fail_gate = write_gate(wiki, slug, "3.3", "FAIL", {"reason": str(exc), "stage": "record"})
-        gates["3.3"] = rel(fail_gate, wiki)
-        write_state(wiki, slug, "FAILED", "3.3", completed, gates)
-        print(f"ERROR: {exc}", file=sys.stderr)
-        raise SystemExit(2)
+        return {
+            "status": "PASS",
+            "slug": slug,
+            "phase_3_3_gate": gate,
+            "report": rel(report_path(wiki, slug), wiki),
+            "task_count": len(tasks),
+            "unit_count": payload.get("unit_count"),
+            "agent_mode": payload.get("agent_mode"),
+        }
 
-    print(
-        json.dumps(
-            {
-                "status": "PASS",
-                "slug": slug,
-                "phase_3_3_gate": gates["3.3"],
-                "report": rel(report_path(wiki, slug), wiki),
-                "task_count": len(tasks),
-                "unit_count": payload.get("unit_count"),
-                "agent_mode": payload.get("agent_mode"),
-            },
-            indent=2,
-        )
-    )
+    return run_phase("3.3", wiki, slug, work, fail_fields={"stage": "record"})
 
 
 def parse_args() -> argparse.Namespace:
@@ -662,10 +598,11 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     if args.record:
-        record(args)
+        result = record(args)
     else:
         override = os.environ.get("AGENT_PROFILE_DIR")
-        prepare(args, Path(override).expanduser().resolve() if override else agent_profile_dir(args.wiki))
+        result = prepare(args, Path(override).expanduser().resolve() if override else agent_profile_dir(args.wiki))
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":

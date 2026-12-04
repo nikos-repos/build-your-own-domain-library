@@ -93,25 +93,43 @@ def status_after(phase_id: str) -> str:
     return PHASES[index].ready if index < len(PHASES) else "DONE"
 
 
+class Halt(Exception):
+    """Stop a run with `ERROR: <message>` and exit 2, leaving every gate and the state untouched."""
+
+
 class PhaseRun:
     """One runner invocation over its phases: the table rows that share its runner.
 
-    Work callbacks read the admitted state through it and record gates with `passed`.
+    Work callbacks read the admitted state through it, record gates with `passed`,
+    and may set `status` to end in a status other than the one after their last gate.
     """
 
-    def __init__(self, wiki: Path, slug: str, phases: tuple[Phase, ...], report_path: Path | None, report: dict[str, Any]) -> None:
+    def __init__(
+        self,
+        wiki: Path,
+        slug: str,
+        phases: tuple[Phase, ...],
+        report_path: Path | None,
+        report: dict[str, Any],
+        report_key: str,
+        fail_fields: dict[str, Any],
+    ) -> None:
         self.wiki = wiki
         self.slug = slug
         self.phases = phases
         self.report_path = report_path
         self.report = report  # the phase report as last built; marked FAIL on failure
+        self.report_key = report_key  # gate field naming the report
+        self.fail_fields = fail_fields  # extra fields for the FAIL gate
+        self.state: dict[str, Any] = {}  # pipeline state as admitted
+        self.status: str | None = None
         self.previous_gate: dict[str, Any] = {}
         self.gates: dict[str, str] = {}
         self.completed: list[str] = []
         self.written: list[str] = []  # phases whose gate this run wrote, in order
 
     def admit(self) -> None:
-        state = load_state(self.wiki, self.slug)
+        self.state = state = load_state(self.wiki, self.slug)
         first = self.phases[0]
         index = PHASES.index(first)
         if index:
@@ -142,18 +160,19 @@ class PhaseRun:
         return self.gates[phase_id]
 
     def finish(self) -> None:
-        last = self.written[-1]
-        write_state(self.wiki, self.slug, status_after(last), last, self.completed, self.gates, runner=f"{self.phases[0].runner}.py")
+        current = self.written[-1] if self.written else self.phases[0].id
+        status = self.status or status_after(self.written[-1])
+        write_state(self.wiki, self.slug, status, current, self.completed, self.gates, runner=f"{self.phases[0].runner}.py")
 
     def fail(self, exc: Exception) -> NoReturn:
         phase = next((p.id for p in self.phases if p.id not in self.written), self.phases[-1].id)
-        payload: dict[str, Any] = {"reason": str(exc)}
+        payload: dict[str, Any] = {"reason": str(exc), **self.fail_fields}
         if self.report_path is not None:
             if self.report and self.report.get("status") != "FAIL":
                 self.report["status"] = "FAIL"
                 self.report["failures"] = [str(exc)]
                 write_json(self.report_path, self.report)
-            payload["report"] = rel(self.report_path, self.wiki) if self.report_path.exists() else ""
+            payload[self.report_key] = rel(self.report_path, self.wiki) if self.report_path.exists() else ""
         self.gates[phase] = rel(write_gate(self.wiki, self.slug, phase, "FAIL", payload), self.wiki)
         try:
             prior = load_state(self.wiki, self.slug)
@@ -179,6 +198,8 @@ def run_phase(
     *,
     report_path: Path | None = None,
     report: dict[str, Any] | None = None,
+    report_key: str = "report",
+    fail_fields: dict[str, Any] | None = None,
 ) -> T:
     """Admit, run and record one runner's phases, starting at phase `first`.
 
@@ -186,19 +207,26 @@ def run_phase(
     Admission: the previous row's gate is PASS and in completed_phases, and the
     status is a READY status of the runner's phases, the status its last phase
     writes on PASS (rerun of a finished phase), or IN_PROGRESS/FAILED with
-    current_phase among its phases. Success: state moves to the status after the
-    last gate `work` passed, keeping every on-disk gate and completed record.
-    Failure (admission or work): a FAIL gate for the first phase not passed in
-    this run, a FAILED state merged with the on-disk gates and completed phases,
-    `ERROR: <reason>` on stderr, exit 2. With `report_path`, the FAIL gate names
-    the report and an unfailed `run.report` is rewritten as FAIL.
+    current_phase among its phases. Success: state moves to `run.status` when
+    work set it, else to the status after the last gate work passed; its
+    current_phase is that last gate's phase, else the runner's first phase; every
+    on-disk gate and completed record is kept. `Halt` from work: `ERROR: <message>`,
+    exit 2, gates and state untouched. Failure (admission or work): a FAIL gate
+    for the first phase not passed in this run (plus `fail_fields`), a FAILED
+    state merged with the on-disk gates and completed phases, `ERROR: <reason>`
+    on stderr, exit 2. With `report_path`, the FAIL gate's `report_key` field
+    names the report and an unfailed `run.report` is rewritten as FAIL.
     """
     runner = PHASES[PHASE_IDS.index(first)].runner
-    run = PhaseRun(wiki, slug, tuple(phase for phase in PHASES if phase.runner == runner), report_path, {} if report is None else report)
+    phases = tuple(phase for phase in PHASES if phase.runner == runner)
+    run = PhaseRun(wiki, slug, phases, report_path, {} if report is None else report, report_key, fail_fields or {})
     try:
         run.admit()
         result = work(run)
         run.finish()
+    except Halt as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        raise SystemExit(2)
     except Exception as exc:
         run.fail(exc)
     return result

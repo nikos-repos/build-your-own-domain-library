@@ -10,8 +10,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from domain_library.common import pipeline_parser
 from typing import Any
@@ -36,25 +34,17 @@ RELATED_TO_RE = re.compile(r"^-\s+related_to::", re.MULTILINE)
 from domain_library.common import (  # shared plumbing — audit T10
     SLOP_RE,
     extraction_root,
-    gate_path,
-    load_state,
     manifest_path,
     read_json,
     rel,
     resolve_path,
     schema_dir,
-    state_path,
     utc_now,
     verification_path,
-    write_gate,
     write_json,
 )
 from domain_library import common as pipeline_common
-
-
-def write_state(wiki: Path, slug: str, status: str, current_phase: str, completed: list[str], gates: dict[str, str]) -> None:
-    pipeline_common.write_state(wiki, slug, status, current_phase, completed, gates, runner=RUNNER)
-
+from domain_library.phases import PhaseRun, run_phase
 
 
 def schema_report_path(wiki: Path, slug: str) -> Path:
@@ -69,23 +59,9 @@ def dispatch_report_path(wiki: Path, slug: str) -> Path:
     return extraction_root(wiki, slug) / "specialist-dispatch-report.json"
 
 
-def preflight_phase33(wiki: Path, slug: str) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], Path]:
-    state = load_state(wiki, slug)
-    gate = gate_path(wiki, slug, "3.3")
-    if not gate.exists():
-        raise FileNotFoundError(f"Phase 3.3 gate not found: {gate}")
-    gate_data = read_json(gate)
-    if gate_data.get("status") != "PASS":
-        raise RuntimeError(f"Phase 3.3 gate is not PASS: {gate}")
-    completed = set(str(x) for x in state.get("completed_phases", []))
-    if "3.3" not in completed:
-        raise RuntimeError("pipeline-state.json does not mark Phase 3.3 complete")
-    if state.get("status") not in {"READY_FOR_3.4", "IN_PROGRESS", "FAILED"}:
-        raise RuntimeError(f"pipeline-state status is not ready for Phase 3.4: {state.get('status')}")
-    if state.get("status") == "FAILED" and state.get("current_phase") != "3.4":
-        raise RuntimeError(f"pipeline-state FAILED outside Phase 3.4 retry context: {state.get('current_phase')}")
-
-    report_ref = gate_data.get("report") or rel(dispatch_report_path(wiki, slug), wiki)
+def phase33_dispatch_report(wiki: Path, slug: str, phase33_gate: dict[str, Any]) -> tuple[dict[str, Any], Path]:
+    """The PASS Phase 3.3 dispatch report the gate names, from a supported dispatch model and agent mode."""
+    report_ref = phase33_gate.get("report") or rel(dispatch_report_path(wiki, slug), wiki)
     report_file = resolve_path(report_ref, wiki)
     if not report_file.exists():
         raise FileNotFoundError(f"Phase 3.3 dispatch report not found: {report_file}")
@@ -97,7 +73,7 @@ def preflight_phase33(wiki: Path, slug: str) -> tuple[dict[str, Any], dict[str, 
         raise RuntimeError(f"unexpected dispatch model: {dispatch_report.get('dispatch_model')}")
     if dispatch_report.get("agent_mode") != "runtime-neutral-prompt-contracts":
         raise RuntimeError(f"unexpected Phase 3.3 agent mode: {dispatch_report.get('agent_mode')}")
-    return state, gate_data, dispatch_report, report_file
+    return dispatch_report, report_file
 
 
 def discover_current_units(chapters_dir: Path, slug: str) -> list[ExtractionUnit]:
@@ -374,8 +350,8 @@ def remove_stale_validation_marker(wiki: Path, slug: str) -> None:
         marker.unlink()
 
 
-def run_verification(wiki: Path, slug: str, lanes: dict[str, dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any], Path, Path, list[str]]:
-    _state, _phase33_gate, dispatch_report, dispatch_report_file = preflight_phase33(wiki, slug)
+def run_verification(wiki: Path, slug: str, lanes: dict[str, dict[str, Any]], phase33_gate: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], Path, Path, list[str]]:
+    dispatch_report, dispatch_report_file = phase33_dispatch_report(wiki, slug, phase33_gate)
     chapters_dir = wiki / "raw" / "papers" / slug / "chapters"
     if not chapters_dir.exists():
         raise FileNotFoundError(f"chapters directory not found: {chapters_dir}")
@@ -492,15 +468,14 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     wiki = args.wiki
-    lanes = pipeline_common.configured_lanes(wiki)
     slug = pipeline_common.validate_slug(args.slug)
-    gates: dict[str, str] = {}
-    completed: list[str] = []
-    try:
-        state = load_state(wiki, slug)
-        gates.update({str(k): str(v) for k, v in state.get("gates", {}).items()})
-        completed = [str(x) for x in state.get("completed_phases", [])]
-        verification, schema_report, chapters_dir, dispatch_report_file, failures = run_verification(wiki, slug, lanes)
+
+    def work(run: PhaseRun) -> dict[str, Any]:
+        # Only a PASS run leaves a validation marker.
+        remove_stale_validation_marker(wiki, slug)
+        lanes = pipeline_common.configured_lanes(wiki)
+        verification, schema_report, chapters_dir, dispatch_report_file, failures = run_verification(wiki, slug, lanes, run.previous_gate)
+        run.report = verification
         write_json(verification_path(wiki, slug), verification)
         write_json(schema_report_path(wiki, slug), schema_report)
         manifest = pipeline_run_manifest.build_manifest(
@@ -513,15 +488,11 @@ def main() -> None:
         )
         write_json(manifest_path(wiki, slug), manifest)
         if failures:
-            remove_stale_validation_marker(wiki, slug)
             raise RuntimeError(f"Phase 3.4 verification failed with {len(failures)} issue(s)")
         marker = validation_marker_path(wiki, slug)
         write_validation_marker(marker, slug, schema_report_path(wiki, slug), schema_report["total"])
-        phase34_gate = write_gate(
-            wiki,
-            slug,
+        gate = run.passed(
             "3.4",
-            "PASS",
             {
                 "verification_report": rel(verification_path(wiki, slug), wiki),
                 "schema_validation_report": rel(schema_report_path(wiki, slug), wiki),
@@ -532,47 +503,36 @@ def main() -> None:
                 "schema_valid": schema_report["valid"],
             },
         )
-        gates["3.4"] = rel(phase34_gate, wiki)
-        if "3.4" not in completed:
-            completed.append("3.4")
-        write_state(wiki, slug, "READY_FOR_3.5", "3.4", completed, gates)
-    except Exception as exc:
-        remove_stale_validation_marker(wiki, slug)
-        fail_gate = write_gate(wiki, slug, "3.4", "FAIL", {"reason": str(exc), "verification_report": rel(verification_path(wiki, slug), wiki)})
-        gates["3.4"] = rel(fail_gate, wiki)
-        write_state(wiki, slug, "FAILED", "3.4", completed, gates)
-        if not verification_path(wiki, slug).exists():
-            write_json(
-                verification_path(wiki, slug),
-                {
-                    "schema_version": 1,
-                    "status": "FAIL",
-                    "slug": slug,
-                    "generated_at": utc_now(),
-                    "generated_by": RUNNER,
-                    "checked": 0,
-                    "failed": 0,
-                    "results": [],
-                    "failures": [str(exc)],
-                },
-            )
-        print(f"ERROR: {exc}", file=sys.stderr)
-        raise SystemExit(2)
+        return {
+            "status": "PASS",
+            "slug": slug,
+            "phase_3_4_gate": gate,
+            "verification_report": rel(verification_path(wiki, slug), wiki),
+            "schema_validation_report": rel(schema_report_path(wiki, slug), wiki),
+            "pipeline_run_manifest": rel(manifest_path(wiki, slug), wiki),
+            "checked": verification["checked"],
+        }
 
-    print(
-        json.dumps(
-            {
-                "status": "PASS",
-                "slug": slug,
-                "phase_3_4_gate": gates["3.4"],
-                "verification_report": rel(verification_path(wiki, slug), wiki),
-                "schema_validation_report": rel(schema_report_path(wiki, slug), wiki),
-                "pipeline_run_manifest": rel(manifest_path(wiki, slug), wiki),
-                "checked": verification["checked"],
-            },
-            indent=2,
-        )
+    # Written as the FAIL verification when a run fails before building one and none exists yet.
+    failure_report = {
+        "schema_version": 1,
+        "slug": slug,
+        "generated_at": utc_now(),
+        "generated_by": RUNNER,
+        "checked": 0,
+        "failed": 0,
+        "results": [],
+    }
+    result = run_phase(
+        "3.4",
+        wiki,
+        slug,
+        work,
+        report_path=verification_path(wiki, slug),
+        report=None if verification_path(wiki, slug).exists() else failure_report,
+        report_key="verification_report",
     )
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":
