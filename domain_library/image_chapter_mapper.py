@@ -108,14 +108,6 @@ def resolve_source(ref: str, md: Path, ocr_images_dir: Path | None) -> tuple[Pat
     return None, "missing"
 
 
-def is_under(path: Path, parent: Path) -> bool:
-    try:
-        path.resolve().relative_to(parent.resolve())
-        return True
-    except ValueError:
-        return False
-
-
 def map_chapter_images(
     chapters_dir: Path,
     ocr_images_dir: Path | None,

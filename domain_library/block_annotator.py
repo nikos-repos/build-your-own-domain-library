@@ -66,12 +66,6 @@ def should_skip_line(stripped: str) -> bool:
     return False
 
 
-def count_substantive_lines(path: Path) -> int:
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    _, body = split_frontmatter(lines)
-    return sum(not should_skip_line(line.strip()) for line in body)
-
-
 def annotate_file(path: Path, slug: str, ch_num: int, start_counter: int) -> dict[str, Any]:
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
     pat = block_pattern(slug)
