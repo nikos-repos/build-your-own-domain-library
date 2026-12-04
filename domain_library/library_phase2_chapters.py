@@ -11,6 +11,7 @@ import argparse
 import json
 import shutil
 from pathlib import Path
+from stat import S_ISREG
 from tempfile import TemporaryDirectory
 from domain_library.common import pipeline_parser
 from typing import Any
@@ -96,7 +97,7 @@ def validate_manifest(manifest_path: Path, chapters_dir: Path, slug: str, expect
     if expected_units is not None and len(chapters) != expected_units:
         raise RuntimeError(f"expected {expected_units} units but manifest has {len(chapters)}")
 
-    missing: list[str] = []
+    invalid: list[str] = []
     for ch in chapters:
         if not isinstance(ch, dict):
             raise RuntimeError("manifest chapter entry is not an object")
@@ -106,10 +107,15 @@ def validate_manifest(manifest_path: Path, chapters_dir: Path, slug: str, expect
         path = Path(file_value)
         if not path.is_absolute():
             path = manifest_path.parent / file_value
-        if not path.exists():
-            missing.append(file_value)
-    if missing:
-        raise RuntimeError(f"manifest references missing chapter files: {missing}")
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            invalid.append(file_value)
+        else:
+            if not S_ISREG(info.st_mode) or info.st_size == 0:
+                invalid.append(file_value)
+    if invalid:
+        raise RuntimeError(f"manifest references missing, empty, or non-regular chapter files: {invalid}")
 
     units = discover_units(chapters_dir, slug)
     if not units:
