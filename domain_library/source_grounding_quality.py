@@ -14,9 +14,9 @@ import re
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
-from domain_library.chapter_format import block_text, iter_block_definitions
-from domain_library.common import pipeline_parser, write_json
-from domain_library.wiki_integrity import OBSIDIAN_LINK_RE, iter_evidence_links, split_page_frontmatter
+from domain_library.chapter_format import block_text, discover_units, iter_block_definitions
+from domain_library.common import extraction_root, pipeline_parser, read_json, write_json
+from domain_library.wiki_integrity import OBSIDIAN_LINK_RE, cited_block_ids, iter_evidence_links, split_page_frontmatter
 
 # Generic English + wiki-structural stopwords only. Book-specific noise
 # tokens (title words, author names) belong in --extra-stopwords, not here.
@@ -50,7 +50,8 @@ def nonquoted_synthesis(text: str) -> str:
 
 def load_blocks(chapters_dir: Path) -> dict[str, dict[str, str]]:
     out: dict[str, dict[str, str]] = {}
-    for md in sorted(chapters_dir.glob("ch-*.md")):
+    for unit in discover_units(chapters_dir):
+        md = Path(unit.chapter_path)
         lines = md.read_text(encoding="utf-8", errors="replace").splitlines()
         for index, line in enumerate(lines):
             for match in iter_block_definitions(line):
@@ -130,7 +131,8 @@ def normalize_img(path: str) -> str:
 
 def chapter_image_refs(chapters_dir: Path) -> dict[str, list[dict[str, str]]]:
     out = defaultdict(list)
-    for md in sorted(chapters_dir.glob("ch-*.md")):
+    for unit in discover_units(chapters_dir):
+        md = Path(unit.chapter_path)
         text = md.read_text(encoding="utf-8", errors="replace")
         for m in IMAGE_RE.finditer(text):
             img = normalize_img(m.group("path"))

@@ -30,7 +30,7 @@ from typing import List, Dict, Any, Tuple
 from domain_library import scoring_layer
 from domain_library import source_grounding_quality
 from domain_library import wiki_integrity
-from domain_library.chapter_format import iter_block_definitions
+from domain_library.chapter_format import discover_units, iter_block_definitions
 from domain_library.common import extraction_root, load_state, rel, validate_slug, write_gate, write_json, write_state
 
 
@@ -201,19 +201,24 @@ class LibraryAudit:
         if not self.chapters_dir.exists():
             check.fail(f"Chapters dir not found: {self.chapters_dir}")
             return
-        files = list(self.chapters_dir.glob("*.md"))
-        if not files:
+        try:
+            units = discover_units(self.chapters_dir, self.slug)
+        except ValueError as exc:
+            check.fail(str(exc))
+            return
+        if not units:
             check.fail("No chapter files found")
             return
         missing = []
-        for f in files:
+        for unit in units:
+            f = Path(unit.chapter_path)
             text = f.read_text()
             if next(iter_block_definitions(text, self.slug), None) is None:
                 missing.append(f.name)
         if missing:
             check.fail(f"Missing block IDs in: {', '.join(missing[:5])}")
         else:
-            check.ok(f"All {len(files)} chapter files have block IDs")
+            check.ok(f"All {len(units)} chapter files have block IDs")
 
     def check_ch05_duplicate_block_suspects(self):
         report_path = self.chapters_dir.parent / "block_annotator-report.json"
