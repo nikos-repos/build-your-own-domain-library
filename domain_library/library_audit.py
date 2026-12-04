@@ -725,7 +725,10 @@ class LibraryAudit:
                 samples.extend(f"{row['file']}: {f['raw']} [{f['status']}]" for f in row["dead_findings"][:2])
             detail = f"{report['dead_links']} dead links in {report['files_with_dead_links']} pages; e.g. {'; '.join(samples[:5])}"
             if report["status_totals"].get("noncanonical_target"):
-                detail += ". Repair chapter targets from the vault root: domain-library run repair_embeds --wiki . --apply"
+                detail += (
+                    ". Preview chapter-target repairs from the vault root with `domain-library run repair_embeds --wiki .`; "
+                    "--apply also turns unresolved evidence links into inline code, so review unresolved_examples first"
+                )
             check.fail(detail)
         else:
             check.ok(f"{report['links_checked']} block links across {report['files_checked']} pages all resolve")
