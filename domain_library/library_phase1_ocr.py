@@ -164,6 +164,8 @@ def write_bounded_pdf_range(
 
 
 def make_chunks(reader: PdfReader, chunks_dir: Path, max_pages: int, max_bytes: int) -> list[tuple[int, int, int, Path]]:
+    if max_pages < 1 or max_bytes < 1:
+        raise ValueError("chunk limits must be positive")
     chunks: list[tuple[int, int, int, Path]] = []
     page_count = len(reader.pages)
     consumed = 0
@@ -752,6 +754,13 @@ def run_fidelity_reconstructor(
     return proc
 
 
+def _positive_int(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return number
+
+
 def parse_args() -> argparse.Namespace:
     ap = pipeline_parser("Run Domain Library Phase 1 + 1.5 through the local parser with page-scoped GLM fallback")
     ap.add_argument("--slug", required=True)
@@ -765,8 +774,8 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--title", default="")
     ap.add_argument("--author", default="")
     ap.add_argument("--force", action="store_true", help="rerun OCR chunks even when existing chunk JSON is valid")
-    ap.add_argument("--max-pages", type=int, default=DEFAULT_MAX_PAGES)
-    ap.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES)
+    ap.add_argument("--max-pages", type=_positive_int, default=DEFAULT_MAX_PAGES)
+    ap.add_argument("--max-bytes", type=_positive_int, default=DEFAULT_MAX_BYTES)
     ap.add_argument("--download-timeout", type=float, default=30.0)
     ap.add_argument("--max-asset-bytes", type=int, default=DEFAULT_MAX_ASSET_BYTES)
     ap.add_argument("--min-fidelity", type=float, default=0.95)
