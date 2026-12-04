@@ -65,12 +65,24 @@ def cited_blocks(page_text: str) -> list[str]:
 
 
 def concept_pages_for_slug(wiki: Path, slug: str) -> list[Path]:
-    pages = []
-    for p in sorted((wiki / "concepts").glob("*.md")):
-        text = p.read_text(encoding="utf-8", errors="replace")
-        if slug in text:
-            pages.append(p)
-    return pages
+    """Select current pages by successful publication or exact source citations."""
+    pages = sorted((wiki / "concepts").glob("*.md"))
+    report_path = extraction_root(wiki, slug) / "page-build-report.json"
+    try:
+        report = read_json(report_path)
+    except (OSError, ValueError):
+        report = {}
+    rows = report.get("pages")
+    if report.get("status") == "PASS" and report.get("slug") == slug and isinstance(rows, list):
+        published = {
+            row["path"].replace("\\", "/") for row in rows
+            if isinstance(row, dict) and isinstance(row.get("path"), str)
+        }
+        return [p for p in pages if p.relative_to(wiki).as_posix() in published]
+    return [
+        p for p in pages
+        if any(anchor.rpartition("-ch")[0] == slug for anchor in cited_block_ids(p.read_text(encoding="utf-8", errors="replace")))
+    ]
 
 
 def jaccard(a: set[str], b: set[str]) -> float:
@@ -141,7 +153,7 @@ def chapter_image_refs(chapters_dir: Path) -> dict[str, list[dict[str, str]]]:
 
 
 def pages_referencing_images(wiki: Path, slug: str, image_names: list[str]) -> dict[str, dict[str, list[str]]]:
-    candidates = list((wiki / "concepts").glob("*.md")) + list((wiki / "_meta" / "extractions" / slug).glob("team-*/*.md"))
+    candidates = concept_pages_for_slug(wiki, slug) + list(extraction_root(wiki, slug).glob("team-*/*.md"))
     out = {img: {"concept_pages": [], "team_pages": []} for img in image_names}
     for p in candidates:
         text = p.read_text(encoding="utf-8", errors="replace")

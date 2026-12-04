@@ -104,13 +104,7 @@ class LibraryAudit:
 
     def load_pages(self):
         """Load concept pages created for this slug only."""
-        def relevant(p: Path) -> bool:
-            try:
-                return self.slug in p.read_text(encoding="utf-8", errors="replace")
-            except Exception:
-                return False
-        if self.concepts_dir.exists():
-            self.concept_files = [p for p in sorted(self.concepts_dir.glob("*.md")) if relevant(p)]
+        self.concept_files = source_grounding_quality.concept_pages_for_slug(self.wiki, self.slug)
         self.all_pages = self.concept_files
 
     def run_all(self):
