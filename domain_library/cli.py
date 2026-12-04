@@ -64,6 +64,7 @@ def checkout() -> Path:
 
 
 def run(*parts: str) -> int:
+    """Run a packaged module from the library root, for commands that operate on the checkout."""
     return subprocess.run([sys.executable, *parts], cwd=checkout()).returncode
 
 
@@ -175,7 +176,9 @@ def status(args: argparse.Namespace) -> int:
 
 
 def run_runner(args: argparse.Namespace) -> int:
-    return run("-m", f"domain_library.{args.runner}", *args.arguments)
+    # Runs in the caller's directory: the runner resolves its own --wiki (an explicit, possibly
+    # relative path; otherwise WIKI_PATH or the enclosing library root).
+    return subprocess.run([sys.executable, "-m", f"domain_library.{args.runner}", *args.arguments]).returncode
 
 
 def restart(args: argparse.Namespace) -> int:
