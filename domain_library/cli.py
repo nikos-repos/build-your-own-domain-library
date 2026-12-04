@@ -13,15 +13,13 @@ from pathlib import Path
 
 from domain_library.paths import default_wiki
 from domain_library.common import configured_lanes, gate_path, load_domain_config, load_state, read_json, validate_slug, write_gate, write_state
+from domain_library.firecrawl_pdf_inspector import LOPDF_REVISION, PDF_INSPECTOR_REVISION, PDF_INSPECTOR_SCAN_STRATEGY, pdf_inspector_router_binary
 from domain_library.library_phase33_dispatch import agent_profile_dir, validate_agent_profiles
 
 PHASE_ORDER = ("1", "1.5", "2.1", "2.2", "2.3", "2.4", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "4", "5", "post")
 
 PDF_INSPECTOR_PARSER = "firecrawl-pdf-inspector"
 GLM_OCR_PARSER = "glm-ocr"
-PDF_INSPECTOR_REVISION = "20f24d1f8d4ade4f76224ef7c930c83f4423390a"
-LOPDF_REVISION = "7a05512d831415b1f2b1ce522391d6beab8a1284"
-PDF_INSPECTOR_SCAN_STRATEGY = "full"
 RUNNERS = (
     "block_annotator",
     "blockid_validator",
@@ -85,10 +83,6 @@ def env_value(name: str) -> str:
 
 def supported_python(version: tuple[int, int] = sys.version_info[:2]) -> bool:
     return version >= (3, 12)
-
-def pdf_inspector_router_binary(root: Path) -> Path:
-    name = "pdf-inspector-router.exe" if os.name == "nt" else "pdf-inspector-router"
-    return root / "_meta" / "pdf-inspector-router" / "target" / "release" / name
 
 
 def pdf_inspector_router_check(root: Path) -> tuple[bool, str]:
