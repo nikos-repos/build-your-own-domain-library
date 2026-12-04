@@ -85,18 +85,36 @@ def record_cost(
     tokens_out: int | None = None,
     usd: float | None = None,
     pages: int | None = None,
+    *,
+    dispatch_identity: tuple[str, str] | None = None,
 ) -> Path:
-    """Append one provider-usage event to a slug's single-writer ledger."""
+    """Append usage, unless this dispatch job and runtime task were already recorded."""
+    path = extraction_root(wiki, slug) / "cost-ledger.jsonl"
+    if dispatch_identity is not None:
+        job_id, runtime_task_id = dispatch_identity
+        if path.exists():
+            with path.open(encoding="utf-8") as ledger:
+                for line in ledger:
+                    try:
+                        recorded = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(recorded, dict) and (
+                        recorded.get("job_id") == job_id and recorded.get("runtime_task_id") == runtime_task_id
+                    ):
+                        return path
     entry: dict[str, Any] = {
         "generated_at": utc_now(),
         "phase": phase,
         "provider": provider,
         "model": model,
     }
+    if dispatch_identity is not None:
+        entry["job_id"] = job_id
+        entry["runtime_task_id"] = runtime_task_id
     for key, value in (("tokens_in", tokens_in), ("tokens_out", tokens_out), ("usd", usd), ("page_count_proxy", pages)):
         if value is not None:
             entry[key] = value
-    path = extraction_root(wiki, slug) / "cost-ledger.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")

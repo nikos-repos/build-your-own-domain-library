@@ -522,6 +522,7 @@ def record(args: argparse.Namespace) -> dict[str, Any]:
                     str(row["model"]),
                     tokens_in=row["tokens_in"],
                     tokens_out=row["tokens_out"],
+                    dispatch_identity=(row["job_id"], row["runtime_task_id"]),
                 )
 
         final_report = {
