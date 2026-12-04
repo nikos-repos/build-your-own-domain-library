@@ -56,7 +56,6 @@ DEFAULT_API_URL = "https://open.bigmodel.cn/api/paas/v4/layout_parsing"
 # =============================================================================
 
 _env_loaded = False
-ENV_FILE = default_wiki() / ".env"
 
 
 def _load_env():
@@ -65,7 +64,7 @@ def _load_env():
     if _env_loaded:
         return
 
-    env_file = ENV_FILE
+    env_file = default_wiki() / ".env"
     if env_file.exists():
         try:
             with open(env_file, "r", encoding="utf-8") as f:

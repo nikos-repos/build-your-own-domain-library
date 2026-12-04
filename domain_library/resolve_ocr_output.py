@@ -14,18 +14,16 @@ The legacy glmocr_output directory remains the compatibility location for:
 """
 from __future__ import annotations
 
-import argparse
 import json
-import os
 import re
 import shlex
 from pathlib import Path
-from domain_library.paths import default_wiki
 from typing import Any
 from urllib.parse import unquote, urlparse
 
+from domain_library.common import pipeline_parser
+
 DEPRECATED_NAMES = {"book_content_list.json", "middle.json", "layout.json"}
-DEFAULT_WIKI = Path(os.environ.get("WIKI_PATH", default_wiki()))
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 IMAGE_URL_RE = re.compile(r"https?://[^\s\"'<>)]*", re.IGNORECASE)
 
@@ -188,7 +186,7 @@ def _images_dir(json_path: Path) -> Path | None:
     return descendant_dirs[0] if descendant_dirs else None
 
 
-def resolve(slug: str, wiki: Path = DEFAULT_WIKI) -> dict[str, Any]:
+def resolve(slug: str, wiki: Path) -> dict[str, Any]:
     raw_root = wiki / "raw" / "papers" / slug
     if not raw_root.exists():
         raise FileNotFoundError(f"raw paper directory not found: {raw_root}")
@@ -231,13 +229,12 @@ def resolve(slug: str, wiki: Path = DEFAULT_WIKI) -> dict[str, Any]:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Resolve normalized OCR output tuple")
+    ap = pipeline_parser("Resolve normalized OCR output tuple")
     ap.add_argument("--slug", required=True)
-    ap.add_argument("--wiki", default=str(DEFAULT_WIKI))
     ap.add_argument("--json", action="store_true", help="emit JSON")
     ap.add_argument("--shell", action="store_true", help="emit shell exports")
     args = ap.parse_args()
-    result = resolve(args.slug, Path(args.wiki))
+    result = resolve(args.slug, args.wiki)
     if args.shell:
         print(f"export OCR_ENGINE={shlex.quote(result['engine'])}")
         print(f"export OCR_JSON={shlex.quote(result['json_path'])}")
