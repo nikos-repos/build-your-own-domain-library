@@ -16,7 +16,6 @@ import sys
 from collections import Counter, defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
-from domain_library.paths import default_wiki
 from domain_library.common import pipeline_parser
 from typing import Any
 
@@ -27,7 +26,6 @@ from domain_library.chapter_size_splitter import line_count, split_chapter
 from domain_library.extraction_units import ExtractionUnit, discover_units
 from domain_library.verify_image_refs import verify as verify_image_refs
 
-DEFAULT_WIKI = default_wiki()
 RUNNER = "library_phase32_size_split.py"
 
 
@@ -401,7 +399,7 @@ def validate_post_units(chapters_dir: Path, slug: str, max_lines: int) -> tuple[
 
 
 def parse_args() -> argparse.Namespace:
-    ap = pipeline_parser("Run Domain Library Phase 3.2 size-split hard gate", default=DEFAULT_WIKI)
+    ap = pipeline_parser("Run Domain Library Phase 3.2 size-split hard gate")
     ap.add_argument("--slug", required=True)
     ap.add_argument("--max-lines", type=int, default=2000)
     ap.add_argument("--split-window", type=int, default=100)
@@ -410,7 +408,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    wiki = Path(args.wiki).resolve()
+    wiki = args.wiki
     slug = pipeline_common.validate_slug(args.slug)
     raw_root = wiki / "raw" / "papers" / slug
     chapters_dir = raw_root / "chapters"

@@ -8,7 +8,6 @@ import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from domain_library.paths import default_wiki
 from domain_library.common import pipeline_parser
 from typing import Any
 
@@ -17,7 +16,6 @@ from domain_library.block_annotator import annotate_directory, chapter_number_fr
 from domain_library.extraction_units import discover_units
 from domain_library.blockid_validator import duplicate_suspects
 
-DEFAULT_WIKI = default_wiki()
 ANY_BLOCKLIKE_RE = re.compile(r"\^(?P<id>[A-Za-z0-9][A-Za-z0-9._-]*-ch\d{1,2}-\d+)\b")
 
 
@@ -157,14 +155,14 @@ def validate_annotation(paths: list[Path], slug: str, annotator_report: dict[str
 
 
 def parse_args() -> argparse.Namespace:
-    ap = pipeline_parser("Run Domain Library Phase 2.3 hard block-ID gate", default=DEFAULT_WIKI)
+    ap = pipeline_parser("Run Domain Library Phase 2.3 hard block-ID gate")
     ap.add_argument("--slug", required=True)
     return ap.parse_args()
 
 
 def main() -> None:
     args = parse_args()
-    wiki = Path(args.wiki).resolve()
+    wiki = args.wiki
     slug = pipeline_common.validate_slug(args.slug)
     raw_root = wiki / "raw" / "papers" / slug
     chapters_dir = raw_root / "chapters"

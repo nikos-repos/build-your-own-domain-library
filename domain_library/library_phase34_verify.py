@@ -24,7 +24,6 @@ from domain_library import wiki_integrity
 from domain_library.extraction_schema import validate_extraction_file
 from domain_library.extraction_units import ExtractionUnit, discover_units
 
-DEFAULT_WIKI = default_wiki()
 RUNNER = "library_phase34_verify.py"
 BLOCK_ID_RE = re.compile(r"\^([a-z0-9-]+-ch\d+-\d+)")
 BRACKETED_BLOCK_ID_RE = re.compile(r"\^\[[a-z0-9-]+-ch\d+-\d+\]")
@@ -63,7 +62,7 @@ def _load_lane_sections(wiki: Path) -> None:
     LANE_SECTIONS.update({lane_id: spec["required_sections"] for lane_id, spec in pipeline_common.configured_lanes(wiki).items()})
 
 
-_load_lane_sections(DEFAULT_WIKI)
+_load_lane_sections(default_wiki())
 
 
 def write_state(wiki: Path, slug: str, status: str, current_phase: str, completed: list[str], gates: dict[str, str]) -> None:
@@ -498,14 +497,14 @@ def run_verification(wiki: Path, slug: str) -> tuple[dict[str, Any], dict[str, A
 
 
 def parse_args() -> argparse.Namespace:
-    ap = pipeline_parser("Run Domain Library Phase 3.4 specialist output and schema verification gate", default=DEFAULT_WIKI)
+    ap = pipeline_parser("Run Domain Library Phase 3.4 specialist output and schema verification gate")
     ap.add_argument("--slug", required=True)
     return ap.parse_args()
 
 
 def main() -> None:
     args = parse_args()
-    wiki = Path(args.wiki).resolve()
+    wiki = args.wiki
     _load_lane_sections(wiki)
     phase33._load_lanes(wiki)
     slug = pipeline_common.validate_slug(args.slug)

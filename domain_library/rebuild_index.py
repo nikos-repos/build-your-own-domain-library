@@ -11,12 +11,11 @@ Usage:
 """
 from __future__ import annotations
 
-import argparse
 import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from domain_library.paths import default_wiki
+from domain_library.common import pipeline_parser
 
 
 from domain_library import common as pipeline_common
@@ -49,11 +48,10 @@ def rebuild(wiki: Path) -> str:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Regenerate index.md from concepts/")
-    ap.add_argument("--wiki", default=str(default_wiki()))
+    ap = pipeline_parser("Regenerate index.md from concepts/")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
-    wiki = Path(args.wiki).resolve()
+    wiki = args.wiki
     new_text = rebuild(wiki)
     if args.dry_run:
         print(new_text)

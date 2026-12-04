@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from domain_library.paths import default_wiki
 from domain_library.common import pipeline_parser
 from domain_library.common import rel, validate_slug, write_gate, write_json, write_state
 from domain_library.websec import safe_fetch, validate_url
@@ -171,7 +170,7 @@ def ingest(url: str, wiki: Path, slug: str | None = None) -> IngestResult:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = pipeline_parser(__doc__ or "Fetch a URL into the Domain Library", default=default_wiki())
+    parser = pipeline_parser(__doc__ or "Fetch a URL into the Domain Library")
     parser.add_argument("url")
     parser.add_argument("--slug", help="override the URL-derived slug")
     return parser.parse_args()
@@ -179,7 +178,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    wiki = Path(args.wiki).resolve()
+    wiki = args.wiki
     try:
         result = ingest(args.url, wiki, args.slug)
     except (OSError, RuntimeError, ValueError) as exc:

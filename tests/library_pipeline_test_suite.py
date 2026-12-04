@@ -1604,6 +1604,7 @@ def test_phase5_marks_inferred_claims(tmp: Path) -> None:
     )
     page = phase5.render_page(
         "book-marker",
+        "domain-library",
         {
             "slug": "marker-concept",
             "name": "Marker Concept",

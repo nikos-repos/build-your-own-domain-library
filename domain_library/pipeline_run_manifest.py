@@ -19,10 +19,8 @@ from typing import Any
 from domain_library.extraction_units import discover_units
 from domain_library.common import configured_lanes, load_domain_config, write_json
 
-DEFAULT_WIKI = default_wiki()
-
 # Lane identity comes from _meta/config/domain.json.
-LANES = configured_lanes(DEFAULT_WIKI)
+LANES = configured_lanes(default_wiki())
 
 ORCHESTRATOR_OUTPUTS = {
     "source_index": "orchestrator-source-index.md",
@@ -208,7 +206,7 @@ def build_manifest(slug: str, wiki: Path, chapters_dir: Path, create_report: Pat
 
 
 def main() -> None:
-    ap = pipeline_parser("Generate Domain Library pipeline-run-manifest.json", default=DEFAULT_WIKI)
+    ap = pipeline_parser("Generate Domain Library pipeline-run-manifest.json")
     ap.add_argument("--slug", required=True)
     ap.add_argument("--chapters-dir", required=True)
     ap.add_argument("--specialist-dispatch-report")
@@ -216,7 +214,7 @@ def main() -> None:
     ap.add_argument("--output")
     args = ap.parse_args()
 
-    wiki = Path(args.wiki)
+    wiki = args.wiki
     out = Path(args.output) if args.output else wiki / "_meta" / "extractions" / args.slug / "pipeline-run-manifest.json"
     manifest = build_manifest(
         slug=args.slug,

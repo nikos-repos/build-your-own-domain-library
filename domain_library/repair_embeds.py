@@ -24,13 +24,11 @@ Usage:
 """
 from __future__ import annotations
 
-import argparse
 import json
 import re
 from collections import Counter
 from pathlib import Path
-from domain_library.paths import default_wiki
-from domain_library.common import write_json
+from domain_library.common import pipeline_parser, write_json
 
 BRACKET_RE = re.compile(r"(!?)\[\[([^\]\[#|]+)#\^\[([A-Za-z0-9-]+)\](\]\]\]|\]\])")
 ANCHORLESS_RE = re.compile(r"(!?)\[\[([a-z0-9-]+-ch\d+-\d+)\]\]")
@@ -91,14 +89,13 @@ def repair_text(text: str, refs: dict[str, str], stats: Counter, unresolved: Cou
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Normalize block embeds/links to canonical chapter-path form")
-    ap.add_argument("--wiki", default=str(default_wiki()))
+    ap = pipeline_parser("Normalize block embeds/links to canonical chapter-path form")
     ap.add_argument("--pages", nargs="*", default=["concepts/*.md"])
     ap.add_argument("--apply", action="store_true", help="Write changes (default: dry run)")
     ap.add_argument("--json-out", help="Write repair stats JSON here")
     args = ap.parse_args()
 
-    wiki = Path(args.wiki).resolve()
+    wiki = args.wiki
     refs = build_block_map(wiki)
     stats: Counter = Counter()
     unresolved: Counter = Counter()

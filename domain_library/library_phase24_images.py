@@ -7,7 +7,6 @@ import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from domain_library.paths import default_wiki
 from domain_library.common import pipeline_parser
 from typing import Any
 
@@ -15,8 +14,6 @@ from typing import Any
 from domain_library.image_chapter_mapper import map_chapter_images
 from domain_library.resolve_ocr_output import resolve as resolve_ocr
 from domain_library.verify_image_refs import verify as verify_image_refs
-
-DEFAULT_WIKI = default_wiki()
 
 
 from domain_library.common import (  # shared plumbing — audit T10
@@ -57,14 +54,14 @@ def preflight_phase23(wiki: Path, slug: str) -> tuple[dict[str, Any], dict[str, 
 
 
 def parse_args() -> argparse.Namespace:
-    ap = pipeline_parser("Run Domain Library Phase 2.4 hard image-ref gate", default=DEFAULT_WIKI)
+    ap = pipeline_parser("Run Domain Library Phase 2.4 hard image-ref gate")
     ap.add_argument("--slug", required=True)
     return ap.parse_args()
 
 
 def main() -> None:
     args = parse_args()
-    wiki = Path(args.wiki).resolve()
+    wiki = args.wiki
     slug = pipeline_common.validate_slug(args.slug)
     raw_root = wiki / "raw" / "papers" / slug
     chapters_dir = raw_root / "chapters"

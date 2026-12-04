@@ -10,7 +10,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -18,7 +17,6 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from domain_library.paths import default_wiki
 from domain_library.common import pipeline_parser
 from typing import Any
 from urllib.parse import unquote, urlparse
@@ -44,7 +42,6 @@ def load_runtime_dependencies(wiki: Path) -> None:
     PdfReader = PdfReader_mod
     PdfWriter = PdfWriter_mod
 
-DEFAULT_WIKI = Path(os.environ.get("WIKI_PATH", default_wiki()))
 DEFAULT_MAX_BYTES = 45 * 1024 * 1024
 DEFAULT_MAX_PAGES = 100
 DEFAULT_MAX_ASSET_BYTES = 25 * 1024 * 1024
@@ -756,10 +753,7 @@ def run_fidelity_reconstructor(
 
 
 def parse_args() -> argparse.Namespace:
-    ap = pipeline_parser(
-        "Run Domain Library Phase 1 + 1.5 through the local parser with page-scoped GLM fallback",
-        default=DEFAULT_WIKI,
-    )
+    ap = pipeline_parser("Run Domain Library Phase 1 + 1.5 through the local parser with page-scoped GLM fallback")
     ap.add_argument("--slug", required=True)
     ap.add_argument("--pdf", required=True, help="Source PDF path")
     ap.add_argument(
@@ -781,7 +775,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    wiki = Path(args.wiki).resolve()
+    wiki = args.wiki
     slug = validate_slug(args.slug)
     pdf = Path(args.pdf).expanduser().resolve()
     if not pdf.exists():

@@ -9,14 +9,12 @@ import sys
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from domain_library.paths import default_wiki
 from domain_library.common import pipeline_parser
 from typing import Any
 
 
 from domain_library.extraction_units import ExtractionUnit, discover_units
 
-DEFAULT_WIKI = default_wiki()
 CATEGORIES = [
     "Definitions",
     "Formulas",
@@ -323,14 +321,14 @@ def source_index_path(wiki: Path, slug: str, unit: ExtractionUnit) -> Path:
 
 
 def parse_args() -> argparse.Namespace:
-    ap = pipeline_parser("Run Domain Library Phase 3.1 deterministic source-index gate", default=DEFAULT_WIKI)
+    ap = pipeline_parser("Run Domain Library Phase 3.1 deterministic source-index gate")
     ap.add_argument("--slug", required=True)
     return ap.parse_args()
 
 
 def main() -> None:
     args = parse_args()
-    wiki = Path(args.wiki).resolve()
+    wiki = args.wiki
     slug = pipeline_common.validate_slug(args.slug)
     raw_root = wiki / "raw" / "papers" / slug
     chapters_dir = raw_root / "chapters"

@@ -23,14 +23,12 @@ anchor_missing | malformed_bracket_anchor | malformed_anchorless_id
 """
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from domain_library.paths import default_wiki
-from domain_library.common import write_json
+from domain_library.common import pipeline_parser, write_json
 
 # Well-formed block embed/link, optional |alias.
 BLOCK_LINK_RE = re.compile(r"(!?)\[\[([^\]\[#|]+)#\^([A-Za-z0-9-]+)(?:\|([^\]]*))?\]\]")
@@ -208,14 +206,13 @@ def check_files(index: VaultIndex, files: list[Path]) -> dict:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Check block embed/link integrity across the wiki")
-    ap.add_argument("--wiki", default=str(default_wiki()))
+    ap = pipeline_parser("Check block embed/link integrity across the wiki")
     ap.add_argument("--pages", nargs="*", default=["concepts/*.md"], help="Globs relative to wiki root")
     ap.add_argument("--json-out", help="Write full JSON report here")
     ap.add_argument("--fail-on-dead", action="store_true", help="Exit 2 if any dead link is found")
     args = ap.parse_args()
 
-    wiki = Path(args.wiki).resolve()
+    wiki = args.wiki
     index = build_vault_index(wiki)
     files: list[Path] = []
     for pattern in args.pages:

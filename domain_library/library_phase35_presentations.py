@@ -14,7 +14,6 @@ import sys
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from domain_library.paths import default_wiki
 from domain_library.common import pipeline_parser
 from typing import Any
 
@@ -24,7 +23,6 @@ from domain_library import team_presentation_assembler as assembler
 from domain_library import wiki_integrity
 from domain_library.extraction_units import ExtractionUnit, discover_units
 
-DEFAULT_WIKI = default_wiki()
 RUNNER = "library_phase35_presentations.py"
 CITED_BLOCK_RE = re.compile(r"\^([a-z0-9-]+-ch\d+-\d+)")
 EMBED_RE = re.compile(r"!\[\[[^\]]+#\^([a-z0-9-]+-ch\d+-\d+)[^\]]*\]\]")
@@ -471,14 +469,14 @@ def run_presentations(wiki: Path, slug: str) -> tuple[dict[str, Any], list[str]]
 
 
 def parse_args() -> argparse.Namespace:
-    ap = pipeline_parser("Run Domain Library Phase 3.5 team presentation assembly gate", default=DEFAULT_WIKI)
+    ap = pipeline_parser("Run Domain Library Phase 3.5 team presentation assembly gate")
     ap.add_argument("--slug", required=True)
     return ap.parse_args()
 
 
 def main() -> None:
     args = parse_args()
-    wiki = Path(args.wiki).resolve()
+    wiki = args.wiki
     slug = pipeline_common.validate_slug(args.slug)
     gates: dict[str, str] = {}
     completed: list[str] = []

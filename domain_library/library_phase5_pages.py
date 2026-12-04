@@ -16,7 +16,6 @@ from dataclasses import dataclass
 import mdformat
 from datetime import datetime, timezone
 from pathlib import Path
-from domain_library.paths import default_wiki
 from domain_library.common import pipeline_parser
 from typing import Any
 
@@ -32,7 +31,6 @@ try:
 except ImportError:  # pragma: no cover - yaml_serializer already enforces this at import time.
     yaml = None
 
-DEFAULT_WIKI = default_wiki()
 RUNNER = "library_phase5_pages.py"
 CITED_BLOCK_RE = re.compile(r"\^([a-z0-9-]+-ch\d+-\d+)")
 EMBED_RE = re.compile(r"!\[\[[^\]]+#\^([a-z0-9-]+-ch\d+-\d+)[^\]]*\]\]")
@@ -89,10 +87,6 @@ from domain_library.common import (  # shared plumbing — audit T10
     write_json,
 )
 from domain_library import common as pipeline_common
-
-
-def domain_slug() -> str:
-    return pipeline_common.load_domain_config(DEFAULT_WIKI)["tenant"]
 
 
 def write_state(wiki: Path, slug: str, status: str, current_phase: str, completed: list[str], gates: dict[str, str]) -> None:
@@ -351,7 +345,7 @@ def render_evidence_index(source_slug: str, evidence_blocks: list[str], presenta
     return "\n".join(lines).rstrip()
 
 
-def render_page(source_slug: str, concept: dict[str, Any], relevant_presentations: list[Presentation], evidence_blocks: list[str], refs: dict[str, str]) -> str:
+def render_page(source_slug: str, tenant: str, concept: dict[str, Any], relevant_presentations: list[Presentation], evidence_blocks: list[str], refs: dict[str, str]) -> str:
     """Render the page from presentation content only. There is deliberately
     no depth padding: a page below MIN_CONCEPT_LINES fails validation so the
     thin extraction gets fixed upstream instead of papered over (audit T14)."""
@@ -386,7 +380,7 @@ def render_page(source_slug: str, concept: dict[str, Any], relevant_presentation
         "",
         "- conforms_to::[[concept-form-contract]]",
         "- has_status::[[growing]]",
-        f"- in_domain::[[{domain_slug()}]]",
+        f"- in_domain::[[{tenant}]]",
         "",
         f"# {title}",
         "",
@@ -447,7 +441,7 @@ def parse_frontmatter(text: str) -> dict[str, Any]:
     return data
 
 
-def validate_page(path: Path, wiki: Path, source_slug: str, concept_slug: str, presentation_block_ids: set[str], chapter_block_ids: set[str], vault_index: wiki_integrity.VaultIndex) -> dict[str, Any]:
+def validate_page(path: Path, wiki: Path, tenant: str, source_slug: str, concept_slug: str, presentation_block_ids: set[str], chapter_block_ids: set[str], vault_index: wiki_integrity.VaultIndex) -> dict[str, Any]:
     issues: list[str] = []
     if not path.exists():
         return {"concept_slug": concept_slug, "path": rel(path, wiki), "exists": False, "issues": ["missing page"]}
@@ -468,7 +462,7 @@ def validate_page(path: Path, wiki: Path, source_slug: str, concept_slug: str, p
     for key in expected_keys:
         if key not in frontmatter:
             issues.append(f"frontmatter missing {key}")
-    for required in ["- conforms_to::[[concept-form-contract]]", "- has_status::[[growing]]", f"- in_domain::[[{domain_slug()}]]"]:
+    for required in ["- conforms_to::[[concept-form-contract]]", "- has_status::[[growing]]", f"- in_domain::[[{tenant}]]"]:
         if required not in text:
             issues.append(f"missing classification predicate: {required}")
     if "derived_from::" in text:
@@ -552,6 +546,7 @@ def build_pages(wiki: Path, source_slug: str, force: bool) -> tuple[dict[str, An
         raise RuntimeError("no chapter block IDs found for Phase 5 validation")
     refs = chapter_ref_map(wiki, source_slug)
     vault_index = wiki_integrity.build_vault_index(wiki)
+    tenant = pipeline_common.load_domain_config(wiki)["tenant"]
 
     concepts = confirmed.get("concepts", {})
     if not isinstance(concepts, dict) or not concepts:
@@ -591,9 +586,9 @@ def build_pages(wiki: Path, source_slug: str, force: bool) -> tuple[dict[str, An
         if page_path.exists() and not force:
             failures.append(f"{concept_slug}: page already exists; rerun with --force only for intentional overwrite")
             continue
-        page_text = format_page(render_page(source_slug, concept, relevant, evidence_blocks, refs))
+        page_text = format_page(render_page(source_slug, tenant, concept, relevant, evidence_blocks, refs))
         page_path.write_text(page_text, encoding="utf-8")
-        validation = validate_page(page_path, wiki, source_slug, concept_slug, presentation_block_ids, chapter_block_ids, vault_index)
+        validation = validate_page(page_path, wiki, tenant, source_slug, concept_slug, presentation_block_ids, chapter_block_ids, vault_index)
         if validation["issues"]:
             failures.extend(f"{concept_slug}: {issue}" for issue in validation["issues"])
         page_rows.append({**validation, "source_presentations": [rel(p.path, wiki) for p in relevant], "evidence_blocks": evidence_blocks})
@@ -623,7 +618,7 @@ def build_pages(wiki: Path, source_slug: str, force: bool) -> tuple[dict[str, An
 
 
 def parse_args() -> argparse.Namespace:
-    ap = pipeline_parser("Run Domain Library Phase 5 canonical team-presentation page writer", default=DEFAULT_WIKI)
+    ap = pipeline_parser("Run Domain Library Phase 5 canonical team-presentation page writer")
     ap.add_argument("--slug", required=True)
     ap.add_argument("--force", action="store_true", help="Overwrite existing concept pages intentionally")
     return ap.parse_args()
@@ -631,7 +626,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    wiki = Path(args.wiki).resolve()
+    wiki = args.wiki
     slug = pipeline_common.validate_slug(args.slug)
     gates: dict[str, str] = {}
     completed: list[str] = []

@@ -21,7 +21,6 @@ from domain_library import blockid_validator
 from domain_library import latex_slug_filter
 from domain_library import scoring_layer
 
-DEFAULT_WIKI = default_wiki()
 RUNNER = "library_phase4_merge_score.py"
 
 # Lane order comes from _meta/config/domain.json lane order; populated below after imports.
@@ -66,7 +65,7 @@ def _load_lane_order(wiki: Path) -> None:
     LANE_ORDER[:] = list(pipeline_common.configured_lanes(wiki))
 
 
-_load_lane_order(DEFAULT_WIKI)
+_load_lane_order(default_wiki())
 
 
 def write_state(wiki: Path, slug: str, status: str, current_phase: str, completed: list[str], gates: dict[str, str]) -> None:
@@ -519,7 +518,7 @@ def render_candidates_markdown(slug: str, clean_concepts: dict[str, dict[str, An
 
 
 def prepare(args: argparse.Namespace) -> None:
-    wiki = Path(args.wiki).resolve()
+    wiki = args.wiki
     _load_lane_order(wiki)
     slug = pipeline_common.validate_slug(args.slug)
     gates: dict[str, str] = {}
@@ -722,7 +721,7 @@ def selection_slugs(selection: dict[str, Any]) -> list[str]:
 
 
 def confirm(args: argparse.Namespace) -> None:
-    wiki = Path(args.wiki).resolve()
+    wiki = args.wiki
     _load_lane_order(wiki)
     slug = pipeline_common.validate_slug(args.slug)
     gates: dict[str, str] = {}
@@ -853,7 +852,7 @@ def confirm(args: argparse.Namespace) -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    ap = pipeline_parser("Run Domain Library Phase 4 merge/score/filter/block-ID/user-confirmation gate", default=DEFAULT_WIKI)
+    ap = pipeline_parser("Run Domain Library Phase 4 merge/score/filter/block-ID/user-confirmation gate")
     ap.add_argument("--slug", required=True)
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--prepare", action="store_true", help="Merge, score, filter, validate, and await user confirmation")

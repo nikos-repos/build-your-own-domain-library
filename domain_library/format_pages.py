@@ -6,7 +6,6 @@ import difflib
 import json
 from pathlib import Path
 
-from domain_library.paths import default_wiki
 from domain_library.common import pipeline_parser
 from domain_library.library_phase5_pages import format_page
 
@@ -27,10 +26,10 @@ def format_existing_pages(wiki: Path, apply: bool) -> dict[str, int | str]:
 
 
 def main() -> int:
-    parser = pipeline_parser(__doc__ or "Format existing concept pages", default=default_wiki())
+    parser = pipeline_parser(__doc__ or "Format existing concept pages")
     parser.add_argument("--apply", action="store_true", help="write the reviewed formatting changes")
     args = parser.parse_args()
-    print(json.dumps(format_existing_pages(Path(args.wiki).resolve(), args.apply), indent=2))
+    print(json.dumps(format_existing_pages(args.wiki, args.apply), indent=2))
     return 0
 
 

@@ -13,15 +13,12 @@ import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from domain_library.paths import default_wiki
 from domain_library.common import pipeline_parser
 from typing import Any
 
 
 from domain_library.chapter_splitter import split_chapters
 from domain_library.extraction_units import discover_units
-
-DEFAULT_WIKI = default_wiki()
 
 
 from domain_library.common import (  # shared plumbing — audit T10
@@ -138,7 +135,7 @@ def parse_expected_units(boundaries_path: Path | None) -> int | None:
 
 
 def parse_args() -> argparse.Namespace:
-    ap = pipeline_parser("Run Domain Library Phase 2.1 + 2.2 hard gates", default=DEFAULT_WIKI)
+    ap = pipeline_parser("Run Domain Library Phase 2.1 + 2.2 hard gates")
     ap.add_argument("--slug", required=True)
     ap.add_argument("--boundaries", help="Canonical chapter-boundaries.json; defaults to raw/papers/<slug>/chapter-boundaries.json when present")
     ap.add_argument("--force", action="store_true", help="Replace a non-empty chapters directory")
@@ -147,7 +144,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    wiki = Path(args.wiki).resolve()
+    wiki = args.wiki
     slug = pipeline_common.validate_slug(args.slug)
     raw_root = wiki / "raw" / "papers" / slug
     book_fidelity = raw_root / "book_fidelity.md"

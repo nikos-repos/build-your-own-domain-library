@@ -250,8 +250,25 @@ def configured_lanes(wiki: Path) -> dict[str, dict[str, Any]]:
     return {lane["id"]: lane for lane in config["lanes"]}
 
 
-def pipeline_parser(description: str, *, default: Path | None = None) -> argparse.ArgumentParser:
-    """Argument parser shared by phase runners: every runner takes --wiki."""
-    parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("--wiki", default=str(default or default_wiki()), help="Library root")
+class _PipelineParser(argparse.ArgumentParser):
+    def parse_known_args(self, args=None, namespace=None):
+        namespace, extras = super().parse_known_args(args, namespace)
+        if namespace.wiki is None:
+            try:
+                namespace.wiki = default_wiki()
+            except FileNotFoundError as exc:
+                self.error(str(exc))
+        return namespace, extras
+
+
+def pipeline_parser(description: str) -> argparse.ArgumentParser:
+    """Argument parser shared by phase runners: every runner takes --wiki.
+
+    @cc [label:product] pipeline-wiki-arg
+    `args.wiki` is always a resolved `Path`. An explicit `--wiki` is used as
+    given; root discovery (WIKI_PATH or the enclosing library root) runs only
+    at parse time when `--wiki` is omitted, never at import or construction.
+    """
+    parser = _PipelineParser(description=description)
+    parser.add_argument("--wiki", type=lambda value: Path(value).resolve(), help="Library root (default: WIKI_PATH or the enclosing library root)")
     return parser

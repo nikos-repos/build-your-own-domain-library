@@ -14,7 +14,6 @@ import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from domain_library.paths import default_wiki
 from domain_library.common import pipeline_parser
 from typing import Any
 
@@ -22,7 +21,6 @@ from typing import Any
 from domain_library.extraction_units import ExtractionUnit, discover_units
 from domain_library.verify_image_refs import verify as verify_image_refs
 
-DEFAULT_WIKI = default_wiki()
 VISION_MARKER_RE = re.compile(r"\b(?P<marker>VISION_[A-Z0-9_]+_NEEDED)\b")
 BLOCK_ID_RE = re.compile(r"\^(?P<block>[A-Za-z0-9][A-Za-z0-9._-]*-ch\d{2}-\d{4,})\b")
 IMAGE_RE = re.compile(r"!\[[^\]]*\]\((?P<ref>[^)]+)\)")
@@ -217,14 +215,14 @@ def ensure_log(path: Path, slug: str, unit: ExtractionUnit, markers: list[dict[s
 
 
 def parse_args() -> argparse.Namespace:
-    ap = pipeline_parser("Run Domain Library Phase 3.0 hard vision-enrichment gate", default=DEFAULT_WIKI)
+    ap = pipeline_parser("Run Domain Library Phase 3.0 hard vision-enrichment gate")
     ap.add_argument("--slug", required=True)
     return ap.parse_args()
 
 
 def main() -> None:
     args = parse_args()
-    wiki = Path(args.wiki).resolve()
+    wiki = args.wiki
     slug = pipeline_common.validate_slug(args.slug)
     raw_root = wiki / "raw" / "papers" / slug
     chapters_dir = raw_root / "chapters"

@@ -19,13 +19,12 @@ Exit codes: 0 = clear next step; 2 = drift/blocked (fix before proceeding);
 """
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import sys
 from pathlib import Path
 
-from domain_library.common import validate_slug
+from domain_library.common import pipeline_parser, validate_slug
 
 # status written by each runner -> (next owner, exact next command template)
 # Command strings mirror agents/orchestrator/skills/domain-library-ingest-pipeline/SKILL.md ("Active
@@ -190,14 +189,13 @@ def render(info: dict) -> str:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--wiki", default=".", help="Library root (default: current directory)")
+    ap = pipeline_parser(__doc__.splitlines()[0])
     ap.add_argument("--slug", help="Book slug to inspect")
     ap.add_argument("--all", action="store_true", help="Inspect every slug under _meta/extractions/")
     ap.add_argument("--json", action="store_true", help="Machine-readable output")
     args = ap.parse_args()
 
-    wiki = Path(args.wiki).resolve()
+    wiki = args.wiki
     if not (wiki / "_meta").is_dir():
         print(f"error: {wiki} does not look like a library root (no _meta/)", file=sys.stderr)
         return 1

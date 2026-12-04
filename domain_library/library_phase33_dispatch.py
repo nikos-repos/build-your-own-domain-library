@@ -34,7 +34,6 @@ from typing import Any
 from domain_library import library_phase31_source_index as phase31
 from domain_library.extraction_units import ExtractionUnit, discover_units
 
-DEFAULT_WIKI = default_wiki()
 RUNNER = "library_phase33_dispatch.py"
 
 # Lane identity comes from _meta/config/domain.json; populated below after imports.
@@ -64,7 +63,7 @@ def _load_lanes(wiki: Path) -> None:
     LANES.update(pipeline_common.configured_lanes(wiki))
 
 
-_load_lanes(DEFAULT_WIKI)
+_load_lanes(default_wiki())
 
 
 def write_state(wiki: Path, slug: str, status: str, current_phase: str, completed: list[str], gates: dict[str, str]) -> None:
@@ -424,7 +423,7 @@ def fail_if_existing_outputs(wiki: Path, slug: str, units: list[ExtractionUnit],
 
 
 def prepare(args: argparse.Namespace) -> None:
-    wiki = Path(args.wiki).resolve()
+    wiki = args.wiki
     _load_lanes(wiki)
     slug = pipeline_common.validate_slug(args.slug)
     raw_root = wiki / "raw" / "papers" / slug
@@ -519,7 +518,7 @@ def optional_tokens(value: Any, field: str) -> int | None:
 
 
 def record(args: argparse.Namespace) -> None:
-    wiki = Path(args.wiki).resolve()
+    wiki = args.wiki
     _load_lanes(wiki)
     slug = pipeline_common.validate_slug(args.slug)
     gates: dict[str, str] = {}
@@ -660,7 +659,7 @@ def record(args: argparse.Namespace) -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    ap = pipeline_parser("Prepare or record Domain Library Phase 3.3 specialist dispatch", default=DEFAULT_WIKI)
+    ap = pipeline_parser("Prepare or record Domain Library Phase 3.3 specialist dispatch")
     ap.add_argument("--slug", required=True)
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--prepare", action="store_true", help="Validate prerequisites and write agent invocation payload")

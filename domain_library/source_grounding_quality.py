@@ -9,14 +9,12 @@ Produces two artifacts:
 """
 from __future__ import annotations
 
-import argparse
 import json
 import re
 from collections import defaultdict
 from pathlib import Path
-from domain_library.paths import default_wiki
 from typing import Any
-from domain_library.common import write_json
+from domain_library.common import pipeline_parser, write_json
 
 # Generic English + wiki-structural stopwords only. Book-specific noise
 # tokens (title words, author names) belong in --extra-stopwords, not here.
@@ -226,9 +224,8 @@ def write_image_md(report: dict[str, Any], out: Path) -> None:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Run lexical overlap and image coverage checks")
+    ap = pipeline_parser("Run lexical overlap and image coverage checks")
     ap.add_argument("--slug", required=True)
-    ap.add_argument("--wiki", default=str(default_wiki()))
     ap.add_argument("--chapters-dir", required=True)
     ap.add_argument("--image-report")
     ap.add_argument("--out-dir")
@@ -241,7 +238,7 @@ def main() -> None:
     args = ap.parse_args()
     extra_stop = frozenset(w.strip().lower() for w in args.extra_stopwords.split(",") if w.strip())
 
-    wiki = Path(args.wiki)
+    wiki = args.wiki
     out_dir = Path(args.out_dir) if args.out_dir else wiki / "_meta" / "extractions" / args.slug
     out_dir.mkdir(parents=True, exist_ok=True)
     lex = lexical_report(wiki, args.slug, Path(args.chapters_dir), args.threshold, extra_stop)
