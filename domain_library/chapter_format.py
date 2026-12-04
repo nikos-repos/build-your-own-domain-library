@@ -13,6 +13,23 @@ from pathlib import Path
 _BLOCK_SLUG = r"[A-Za-z0-9][A-Za-z0-9._-]*"
 _CHAPTER_STEM = re.compile(r"ch(?:apter)?[-_]?(\d+)(?:[-_].*)?\Z", re.IGNORECASE)
 _PART_TOKEN = re.compile(r"(?:^|[-_])part[-_]?(\d+)(?=[-_]|\Z)", re.IGNORECASE)
+IMAGE_REF_RE = re.compile(r"!\[(?P<alt>[^\]\r\n]*)\]\((?P<ref>[^)\r\n]+)\)")
+_NONLOCAL_IMAGE_PREFIXES = ("http:", "https:", "data:", "mailto:")
+
+
+def parse_image_ref(raw: str) -> tuple[str, str | None]:
+    """Return the readable destination and its local filesystem path, if any.
+
+    @cc [label:product] chapter-image-destination
+    HTTP, HTTPS, data, and mailto are nonlocal regardless of scheme casing.
+    A local filesystem path excludes the destination's query and fragment.
+    """
+    ref = raw.strip().strip('"').strip("'")
+    if " " in ref and not ref.startswith(("/", "./", "../")):
+        ref = ref.split()[0]
+    if ref.lower().startswith(_NONLOCAL_IMAGE_PREFIXES):
+        return ref, None
+    return ref, ref.split("#", 1)[0].split("?", 1)[0]
 
 
 def _anchor_pattern(slug: str, chapter_width: int, counter_width: int) -> re.Pattern[str]:

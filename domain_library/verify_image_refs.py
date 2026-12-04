@@ -9,22 +9,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
-import re
 import sys
 from pathlib import Path
 from domain_library.common import write_json
 from typing import Any
 
-IMAGE_RE = re.compile(r"!\[[^\]]*\]\(([^)]+)\)")
-REMOTE_PREFIXES = ("http://", "https://", "data:", "mailto:")
-
-
-def _strip_ref(raw: str) -> str:
-    raw = raw.strip().strip('"').strip("'")
-    if " " in raw and not raw.startswith(("/", "./", "../")):
-        raw = raw.split()[0]
-    return raw
+from domain_library.chapter_format import IMAGE_REF_RE, parse_image_ref
 
 
 def verify(chapters_dir: Path, *, forbid_remote: bool = False) -> dict[str, Any]:
@@ -34,15 +24,14 @@ def verify(chapters_dir: Path, *, forbid_remote: bool = False) -> dict[str, Any]
     remote = []
     for md in files:
         text = md.read_text(encoding="utf-8", errors="replace")
-        for m in IMAGE_RE.finditer(text):
-            raw = _strip_ref(m.group(1))
-            if raw.startswith(REMOTE_PREFIXES):
+        for match in IMAGE_REF_RE.finditer(text):
+            raw, local_path = parse_image_ref(match["ref"])
+            if local_path is None:
                 remote.append({"file": str(md), "ref": raw})
                 continue
-            fs_ref = raw.split("#", 1)[0].split("?", 1)[0]
-            target = Path(fs_ref) if os.path.isabs(fs_ref) else (md.parent / fs_ref)
+            target = md.parent / local_path
             item = {"file": str(md), "ref": raw, "resolved": str(target)}
-            if target.exists() and target.is_file() and target.stat().st_size > 0:
+            if target.is_file() and target.stat().st_size > 0:
                 refs.append(item | {"exists": True})
             else:
                 missing.append(item | {"exists": False})

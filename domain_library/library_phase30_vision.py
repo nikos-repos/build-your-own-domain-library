@@ -18,15 +18,13 @@ from domain_library.common import pipeline_parser
 from typing import Any
 
 
-from domain_library.chapter_format import ExtractionUnit, block_pattern, discover_units
+from domain_library.chapter_format import IMAGE_REF_RE, ExtractionUnit, block_pattern, discover_units, parse_image_ref
 from domain_library.verify_image_refs import verify as verify_image_refs
 
 VISION_MARKER_RE = re.compile(r"\b(?P<marker>VISION_[A-Z0-9_]+_NEEDED)\b")
 BLOCK_ID_RE = block_pattern()
-IMAGE_RE = re.compile(r"!\[[^\]]*\]\((?P<ref>[^)]+)\)")
 SECTION_RE = re.compile(r"^###\s+(?P<id>\S+)\s*$", re.MULTILINE)
 KEY_VALUE_RE = re.compile(r"^(?P<key>[A-Za-z_][A-Za-z0-9_-]*):\s*(?P<value>.*)$")
-REMOTE_PREFIXES = ("http://", "https://", "data:")
 
 
 from domain_library.common import (  # shared plumbing — audit T10
@@ -66,24 +64,15 @@ def preflight_phase24(wiki: Path, slug: str) -> tuple[dict[str, Any], dict[str, 
     return state, gate_data
 
 
-def strip_ref(raw: str) -> str:
-    raw = raw.strip().strip('"').strip("'")
-    if " " in raw and not raw.startswith(("/", "./", "../")):
-        raw = raw.split()[0]
-    return raw
-
-
-def fs_ref(raw: str) -> str:
-    return strip_ref(raw).split("#", 1)[0].split("?", 1)[0]
-
-
 def local_image_refs(chapter_path: Path) -> list[dict[str, Any]]:
     refs: list[dict[str, Any]] = []
     for line_no, line in enumerate(chapter_path.read_text(encoding="utf-8", errors="replace").splitlines(), start=1):
-        for match in IMAGE_RE.finditer(line):
-            ref = strip_ref(match.group("ref"))
-            target = Path(fs_ref(ref)) if Path(fs_ref(ref)).is_absolute() else chapter_path.parent / fs_ref(ref)
-            refs.append({"line": line_no, "ref": ref, "resolved": str(target), "exists": target.exists()})
+        for match in IMAGE_REF_RE.finditer(line):
+            ref, local_path = parse_image_ref(match["ref"])
+            if local_path is None:
+                continue
+            target = chapter_path.parent / local_path
+            refs.append({"line": line_no, "ref": ref, "resolved": str(target), "exists": target.is_file()})
     return refs
 
 
@@ -98,7 +87,7 @@ def scan_unit_markers(unit: ExtractionUnit) -> list[dict[str, Any]]:
     ordinal_by_line: dict[tuple[int, str], int] = {}
     for line_no, line in enumerate(text.splitlines(), start=1):
         block_match = BLOCK_ID_RE.search(line)
-        image_match = IMAGE_RE.search(line)
+        image_match = IMAGE_REF_RE.search(line)
         for match in VISION_MARKER_RE.finditer(line):
             marker = match.group("marker")
             key = (line_no, marker)
@@ -111,7 +100,7 @@ def scan_unit_markers(unit: ExtractionUnit) -> list[dict[str, Any]]:
                     "line": line_no,
                     "marker": marker,
                     "block_id": block_match["id"] if block_match else "",
-                    "image_ref": strip_ref(image_match.group("ref")) if image_match else "",
+                    "image_ref": parse_image_ref(image_match["ref"])[0] if image_match else "",
                     "line_text": line.strip(),
                 }
             )
