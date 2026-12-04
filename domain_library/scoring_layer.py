@@ -29,27 +29,37 @@ from typing import List, Dict, Any
 from collections import defaultdict
 
 
+_EXTRACTION_ARTIFACTS = frozenset({
+    "blockid-validation.json",
+    "dispatch-result.json",
+    "image-to-page-coverage.json",
+    "phase4-confirmation.json",
+    "phase4-user-selection.json",
+    "pipeline-run-manifest.json",
+    "specialist-dispatch-plan.json",
+    "specialist-verification.json",
+})
+
+
+def extraction_files(directory: Path) -> list[Path]:
+    """Return schema inputs, not generated merge, dispatch, or audit artifacts.
+
+    @cc [label:product] scoring-extraction-inputs
+    Scoring and consumers that enumerate schema inputs must use the same
+    allow/skip rules, including in older flat extraction directories.
+    """
+    return sorted(
+        path for path in directory.glob("*.json")
+        if not path.name.startswith(("_", "master"))
+        and not path.name.endswith("-report.json")
+        and path.name not in _EXTRACTION_ARTIFACTS
+    )
+
+
 def load_extractions(directory: Path) -> List[Dict]:
     """Load schema extraction JSONs from a directory, failing closed on bad JSON."""
     extractions = []
-    skip_names = {
-        "master-scored.json",
-        "master-top.json",
-        "master-top-clean.json",
-        "master-top56.json",
-        "master-top56-clean.json",
-        "phase4-scoring-report.json",
-        "phase4-confirmation.json",
-        "blockid-validation-report.json",
-        "schema-validation-report.json",
-        "specialist-verification.json",
-        "specialist-dispatch-report.json",
-        "presentation-report.json",
-        "pipeline-run-manifest.json",
-    }
-    for json_file in sorted(directory.glob("*.json")):
-        if json_file.name.startswith("_") or json_file.name in skip_names or json_file.name.endswith("-report.json"):
-            continue
+    for json_file in extraction_files(directory):
         try:
             with open(json_file) as f:
                 data = json.load(f)

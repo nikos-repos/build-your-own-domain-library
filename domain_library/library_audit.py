@@ -100,13 +100,7 @@ class LibraryAudit:
 
     def extraction_jsons(self) -> List[Path]:
         schema_dir = self.extractions_dir / "schema"
-        if schema_dir.exists():
-            return sorted(path for path in schema_dir.glob("*.json") if not path.name.startswith("_"))
-        skip = {"specialist-verification.json", "blockid-validation.json", "page-build-report.json", "specialist-dispatch-report.json", "specialist-dispatch-plan.json", "dispatch-result.json", "pipeline-run-manifest.json", "image-to-page-coverage.json", "lexical-overlap-report.json", "schema-validation-report.json"}
-        return sorted(
-            path for path in self.extractions_dir.glob("*.json")
-            if not path.name.startswith("_") and not path.name.startswith("master") and not path.name.endswith("-report.json") and path.name not in skip
-        )
+        return scoring_layer.extraction_files(schema_dir if schema_dir.is_dir() else self.extractions_dir)
 
     def load_pages(self):
         """Load concept pages created for this slug only."""
