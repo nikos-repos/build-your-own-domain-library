@@ -17,6 +17,7 @@ from domain_library.firecrawl_pdf_inspector import LOPDF_REVISION, PDF_INSPECTOR
 from domain_library.library_phase1_ocr import GLM_OCR_PARSER, PDF_INSPECTOR_PARSER
 from domain_library.library_phase33_dispatch import agent_profile_dir, validate_agent_profiles
 from domain_library.phases import PHASE_IDS, PHASES, previous_pass, rerun_record
+from domain_library.wiki_integrity import build_vault_index, cited_block_ids, iter_block_links, resolve_target, short_anchor
 
 RUNNERS = (
     "block_annotator",
@@ -181,12 +182,45 @@ def run_runner(args: argparse.Namespace) -> int:
     return subprocess.run([sys.executable, "-m", f"domain_library.{args.runner}", *args.arguments]).returncode
 
 
+def pages_citing(root: Path, slug: str) -> list[Path]:
+    """Concept pages whose evidence names the slug's block IDs or links into raw/papers/<slug>/."""
+    pages = sorted((root / "concepts").glob("*.md"))
+    if not pages:
+        return []
+    source_dir = (root / "raw" / "papers" / slug).resolve()
+    index = build_vault_index(root)
+
+    def cites(text: str) -> bool:
+        if any(block_id == f"{slug}-{short_anchor(block_id)}" for block_id in cited_block_ids(text)):
+            return True
+        for link in iter_block_links(text, include_legacy=True):
+            _status, path = resolve_target(index, link.target)
+            if path is not None and source_dir in path.parents:
+                return True
+        return False
+
+    return [page for page in pages if cites(page.read_text(encoding="utf-8", errors="replace"))]
+
+
 def restart(args: argparse.Namespace) -> int:
     slug = validate_slug(args.slug)
     if not args.yes:
         print("refusing destructive restart without --yes", file=sys.stderr)
         return 2
     root = checkout()
+    # Published pages keep links into raw/papers/<slug>/: deleting it leaves them dead, and a
+    # different source reusing the slug would make them cite the wrong text.
+    citing = pages_citing(root, slug)
+    if citing:
+        listed = "".join(f"\n  {page.relative_to(root)}" for page in citing[:10])
+        more = f"\n  … and {len(citing) - 10} more" if len(citing) > 10 else ""
+        print(
+            f"refusing restart: {len(citing)} concept page(s) cite {slug}; deleting its sources would break their "
+            "evidence links. Choose a new slug, or remove these pages and run "
+            f"`domain-library run rebuild_index` before restarting:{listed}{more}",
+            file=sys.stderr,
+        )
+        return 2
     for path in (root / "raw" / "papers" / slug, root / "_meta" / "extractions" / slug):
         shutil.rmtree(path, ignore_errors=True)
     print(json.dumps({"status": "RESET", "slug": slug}))
@@ -263,7 +297,10 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("runner", choices=RUNNERS)
     p.add_argument("arguments", nargs=argparse.REMAINDER)
     p.set_defaults(func=run_runner)
-    p = sub.add_parser("restart", help="delete one ingest's generated state so a different PDF can reuse its slug")
+    p = sub.add_parser(
+        "restart",
+        help="delete one ingest's generated state so a different PDF can reuse its slug; refused while concept pages cite the slug",
+    )
     p.add_argument("--slug", required=True)
     p.add_argument("--yes", action="store_true")
     p.set_defaults(func=restart)
