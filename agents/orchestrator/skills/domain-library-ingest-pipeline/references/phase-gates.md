@@ -66,5 +66,5 @@ metadata invalidation.
 
 ```bash
 python3 -m compileall -q domain_library
-python -m tests.library_pipeline_test_suite
+python -m tests
 ```

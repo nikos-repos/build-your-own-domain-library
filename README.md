@@ -28,7 +28,7 @@ pip install --no-deps .
 cp .env.example .env
 (cd _meta/pdf-inspector-router && cargo build --locked --release)
 domain-library doctor
-python -m tests.library_pipeline_test_suite
+python -m tests
 bash tests/docs_drift_check.sh .
 ```
 

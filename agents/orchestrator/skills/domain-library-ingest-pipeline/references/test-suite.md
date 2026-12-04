@@ -1,6 +1,7 @@
 # Smoke Tests
 
-`tests/library_pipeline_test_suite.py` holds the executable contract tests. Test names describe the behavior they protect; read the suite rather than a copied inventory.
+The executable contract tests are grouped by owner in `tests/test_*.py`. Test names describe the behavior they protect.
+Run them all with `python -m tests`.
 
 Coverage areas:
 
@@ -17,7 +18,7 @@ Coverage areas:
 ```bash
 cd /path/to/build-your-own-domain-library
 python3 -m compileall -q domain_library
-python -m tests.library_pipeline_test_suite
+python -m tests
 (cd _meta/pdf-inspector-router && cargo test --locked)
 ```
 

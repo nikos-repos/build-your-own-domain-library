@@ -53,12 +53,12 @@ one of the six names below.
 The exact patterns and word thresholds live beside `classify()` in
 `library_phase31_source_index.py`. Change them there, then update this page and
 the table-driven classifier regression in
-`tests/library_pipeline_test_suite.py` in the same commit.
+`tests/test_chapters.py` in the same commit.
 
 ## Verification
 
 ```bash
-python -m tests.library_pipeline_test_suite
+python -m tests
 domain-library next --slug "$SLUG"
 ```
 
