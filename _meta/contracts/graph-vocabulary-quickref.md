@@ -149,7 +149,7 @@ If no declared predicate fits, use `relates_to::` with an annotation or record t
 ## Worker rules
 
 1. Preserve source-grounded evidence.
-2. Use `extracted_from::` for direct source-block provenance.
+2. Use `extracted_from::` for direct source-block provenance. Do not use `derived_from::` on first-pass extraction pages; it belongs to later synthesis.
 3. Use only declared PAGE_SCHEMA / VOCABULARY_GUIDE predicates when proposing candidate relations.
 4. Do not use final page classification predicates unless explicitly assigned.
 5. Do not create final `## Relations` sections unless explicitly assigned.
@@ -157,3 +157,4 @@ If no declared predicate fits, use `relates_to::` with an annotation or record t
 7. Never present paraphrase as quotation.
 8. Every substantive extraction claim should cite same-slug block evidence.
 9. When content is absent from the assigned source range, say so explicitly instead of fabricating replacement content.
+10. Prefer a specific declared predicate over `relates_to::`.
