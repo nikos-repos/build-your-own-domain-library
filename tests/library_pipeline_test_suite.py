@@ -12,14 +12,13 @@ from pathlib import Path
 from domain_library.paths import default_wiki, repository_root
 from typing import Any
 
-SCRIPT_DIR = repository_root(Path(__file__)) / "_meta" / "scripts"
 
-from _meta.scripts import scoring_layer
-from _meta.scripts import wiki_integrity
-from _meta.scripts import library_phase31_source_index as phase31
-from _meta.scripts.extraction_units import discover_units
-from _meta.scripts.resolve_ocr_output import resolve
-from _meta.scripts.verify_image_refs import verify as verify_images
+from domain_library import scoring_layer
+from domain_library import wiki_integrity
+from domain_library import library_phase31_source_index as phase31
+from domain_library.extraction_units import discover_units
+from domain_library.resolve_ocr_output import resolve
+from domain_library.verify_image_refs import verify as verify_images
 
 
 def run(cmd: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess:
@@ -112,7 +111,7 @@ def test_fidelity_requires_local_images(tmp: Path) -> None:
     hybrid = run(
         [
             sys.executable,
-            str(SCRIPT_DIR / "fidelity_reconstructor.py"),
+            "-m", "domain_library.fidelity_reconstructor",
             "--slug",
             "book-mixed",
             "--input",
@@ -142,7 +141,7 @@ def test_fidelity_requires_local_images(tmp: Path) -> None:
     proc = run(
         [
             sys.executable,
-            str(SCRIPT_DIR / "fidelity_reconstructor.py"),
+            "-m", "domain_library.fidelity_reconstructor",
             "--slug",
             "book-missing-image",
             "--input",
@@ -180,7 +179,7 @@ def test_fidelity_requires_local_images(tmp: Path) -> None:
     local_image = run(
         [
             sys.executable,
-            str(SCRIPT_DIR / "fidelity_reconstructor.py"),
+            "-m", "domain_library.fidelity_reconstructor",
             "--slug",
             slug,
             "--input",
@@ -548,7 +547,7 @@ def test_phase2_manual_boundaries_write_gates(tmp: Path) -> None:
         ),
         encoding="utf-8",
     )
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase2_chapters.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase2_chapters", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     manifest = json.loads((raw / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["detection_method"] == "manual-boundaries"
@@ -569,7 +568,7 @@ def test_phase2_manual_boundaries_write_gates(tmp: Path) -> None:
             wiki / "_meta" / "extractions" / slug / "pipeline-state.json",
         )
     }
-    second = run([sys.executable, str(SCRIPT_DIR / "library_phase2_chapters.py"), "--slug", slug, "--wiki", str(wiki)])
+    second = run([sys.executable, "-m", "domain_library.library_phase2_chapters", "--slug", slug, "--wiki", str(wiki)])
     assert second.returncode == 0, second.stderr + second.stdout
     assert "SKIP (unchanged)" in second.stdout
     assert {path: path.read_bytes() for path in before} == before
@@ -629,7 +628,7 @@ def test_websec_rejects_unsafe_urls_redirects_and_oversized_responses(tmp: Path)
 
 
 def test_library_add_detects_arxiv_and_escapes_yaml(tmp: Path) -> None:
-    from _meta.scripts import library_add
+    from domain_library import library_add
     import yaml
 
     url = "https://arxiv.org/abs/1706.03762"
@@ -720,7 +719,7 @@ def test_chapter_splitter_rejects_fallback(tmp: Path) -> None:
     source = tmp / "book_fidelity.md"
     output = tmp / "chapters"
     source.write_text("plain text\nwithout chapter markers\n", encoding="utf-8")
-    proc = run([sys.executable, str(SCRIPT_DIR / "chapter_splitter.py"), "--input", str(source), "--output", str(output), "--slug", "fallback-book"])
+    proc = run([sys.executable, "-m", "domain_library.chapter_splitter", "--input", str(source), "--output", str(output), "--slug", "fallback-book"])
     assert proc.returncode == 2
     assert not list(output.glob("*.md")) if output.exists() else True
 
@@ -748,7 +747,7 @@ def test_phase2_refuses_existing_chapters(tmp: Path) -> None:
         ),
         encoding="utf-8",
     )
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase2_chapters.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase2_chapters", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 2
     assert (chapters / "ch-01-old.md").read_text(encoding="utf-8").startswith("old block id")
 
@@ -760,10 +759,10 @@ def test_phase2_recovers_from_detection_failure_and_failed_state(tmp: Path) -> N
     seed_phase15_state(wiki, slug)
     (raw / "book_fidelity.md").write_text("Intro para.\n\nBody one.\n\nBody two.\n\nEnd.\n", encoding="utf-8")
     state_file = wiki / "_meta" / "extractions" / slug / "pipeline-state.json"
-    runner = str(SCRIPT_DIR / "library_phase2_chapters.py")
+    runner = ["-m", "domain_library.library_phase2_chapters"]
 
     # Article-shaped source: detection failure is an instructive stop, not a FAIL.
-    proc = run([sys.executable, runner, "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, *runner, "--slug", slug, "--wiki", str(wiki)])
     state = json.loads(state_file.read_text(encoding="utf-8"))
     assert proc.returncode == 2
     assert state["status"] == "READY_FOR_2.1", state
@@ -774,7 +773,7 @@ def test_phase2_recovers_from_detection_failure_and_failed_state(tmp: Path) -> N
         json.dumps({"expected_units": 3, "chapters": [{"chapter": 1, "title": "Only One", "line_start": 1}]}),
         encoding="utf-8",
     )
-    proc = run([sys.executable, runner, "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, *runner, "--slug", slug, "--wiki", str(wiki)])
     state = json.loads(state_file.read_text(encoding="utf-8"))
     assert proc.returncode == 2
     assert state["status"] == "FAILED"
@@ -791,7 +790,7 @@ def test_phase2_recovers_from_detection_failure_and_failed_state(tmp: Path) -> N
         }),
         encoding="utf-8",
     )
-    proc = run([sys.executable, runner, "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, *runner, "--slug", slug, "--wiki", str(wiki)])
     state = json.loads(state_file.read_text(encoding="utf-8"))
     assert proc.returncode == 0, proc.stderr + proc.stdout
     assert state["status"] == "READY_FOR_2.3"
@@ -800,7 +799,7 @@ def test_phase23_runner_writes_gate_and_report(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-blocks"
     raw = write_phase23_fixture(wiki, slug)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase23_blocks.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase23_blocks", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     text = (raw / "chapters" / "ch-01-concept.md").read_text(encoding="utf-8")
     assert "^book-blocks-ch01-0001" in text
@@ -812,14 +811,14 @@ def test_phase23_runner_writes_gate_and_report(tmp: Path) -> None:
     assert gate["status"] == "PASS"
     state = json.loads((wiki / "_meta" / "extractions" / slug / "pipeline-state.json").read_text(encoding="utf-8"))
     assert state["status"] == "READY_FOR_2.4"
-    second = run([sys.executable, str(SCRIPT_DIR / "library_phase23_blocks.py"), "--slug", slug, "--wiki", str(wiki)])
+    second = run([sys.executable, "-m", "domain_library.library_phase23_blocks", "--slug", slug, "--wiki", str(wiki)])
     assert second.returncode == 0, second.stderr + second.stdout
     second_report = json.loads((raw / "block_annotator-report.json").read_text(encoding="utf-8"))
     assert second_report["total_added"] == 0
 
 
 def test_phase23_reports_near_duplicate_headers_and_audit_requires_ack(tmp: Path) -> None:
-    from _meta.scripts.library_audit import LibraryAudit
+    from domain_library.library_audit import LibraryAudit
 
     wiki = tmp / "wiki"
     slug = "book-near-duplicate"
@@ -829,7 +828,7 @@ def test_phase23_reports_near_duplicate_headers_and_audit_requires_ack(tmp: Path
         f"{header} ^{slug}-ch01-0001\n{header} ^{slug}-ch01-0002\nA supporting body sentence is annotated by the runner.\n",
         encoding="utf-8",
     )
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase23_blocks.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase23_blocks", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     report = json.loads((raw / "block_annotator-report.json").read_text(encoding="utf-8"))
     suspect = {"a": f"{slug}-ch01-0001", "b": f"{slug}-ch01-0002", "similarity": 1.0}
@@ -854,7 +853,7 @@ def test_phase23_rejects_wrong_slug_block_ids(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-wrong-blocks"
     raw = write_phase23_fixture(wiki, slug, wrong_block=True)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase23_blocks.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase23_blocks", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 2
     assert not (raw / "block_annotator-report.json").exists()
     text = (raw / "chapters" / "ch-01-concept.md").read_text(encoding="utf-8")
@@ -867,7 +866,7 @@ def test_phase23_rejects_fallback_chunks(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-fallback-blocks"
     raw = write_phase23_fixture(wiki, slug, fallback=True)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase23_blocks.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase23_blocks", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 2
     assert "^book-fallback-blocks-ch00-" not in (raw / "chapters" / "part-001.md").read_text(encoding="utf-8")
 
@@ -893,7 +892,7 @@ def test_phase24_runner_copies_rewrites_and_gates(tmp: Path) -> None:
         }
     )
     combined_path.write_text(json.dumps(combined), encoding="utf-8")
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase24_images.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase24_images", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     chapter = raw / "chapters" / "ch-01-concept.md"
     text = chapter.read_text(encoding="utf-8")
@@ -907,7 +906,7 @@ def test_phase24_runner_copies_rewrites_and_gates(tmp: Path) -> None:
     assert gate["status"] == "PASS"
     state = json.loads((wiki / "_meta" / "extractions" / slug / "pipeline-state.json").read_text(encoding="utf-8"))
     assert state["status"] == "READY_FOR_3.0"
-    second = run([sys.executable, str(SCRIPT_DIR / "library_phase24_images.py"), "--slug", slug, "--wiki", str(wiki)])
+    second = run([sys.executable, "-m", "domain_library.library_phase24_images", "--slug", slug, "--wiki", str(wiki)])
     assert second.returncode == 0, second.stderr + second.stdout
     second_report = json.loads((raw / "image-refs-report.json").read_text(encoding="utf-8"))
     assert second_report["mapping"]["copied"] == 0
@@ -918,7 +917,7 @@ def test_phase24_rejects_remote_refs(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-remote-images"
     raw = write_phase24_fixture(wiki, slug, remote=True)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase24_images.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase24_images", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 2
     report = json.loads((raw / "image-refs-report.json").read_text(encoding="utf-8"))
     assert report["status"] == "FAIL"
@@ -931,7 +930,7 @@ def test_phase24_requires_refs_when_ocr_has_images(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-zero-image-refs"
     raw = write_phase24_fixture(wiki, slug, zero_refs=True)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase24_images.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase24_images", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 2
     report = json.loads((raw / "image-refs-report.json").read_text(encoding="utf-8"))
     assert report["status"] == "FAIL"
@@ -943,7 +942,7 @@ def test_phase30_no_markers_writes_pass_logs(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-vision-clean"
     raw = write_phase30_fixture(wiki, slug)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase30_vision.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase30_vision", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     log = wiki / "_meta" / "extractions" / slug / "team-ch01" / "orchestrator-vision-enrichment.md"
     assert log.exists()
@@ -964,7 +963,7 @@ def test_phase30_unresolved_marker_fails(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-vision-unresolved"
     raw = write_phase30_fixture(wiki, slug, marker=True)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase30_vision.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase30_vision", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 2
     log = wiki / "_meta" / "extractions" / slug / "team-ch01" / "orchestrator-vision-enrichment.md"
     assert "status: unresolved" in log.read_text(encoding="utf-8")
@@ -979,7 +978,7 @@ def test_phase30_accepts_resolved_marker_log(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-vision-resolved"
     raw = write_phase30_fixture(wiki, slug, marker=True, resolved_log=True)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase30_vision.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase30_vision", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     report = json.loads((raw / "vision-enrichment-report.json").read_text(encoding="utf-8"))
     assert report["status"] == "PASS"
@@ -992,7 +991,7 @@ def test_phase31_writes_source_index_gate_and_json(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-source-index"
     raw = write_phase31_fixture(wiki, slug)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase31_source_index.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase31_source_index", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     index = wiki / "_meta" / "extractions" / slug / "team-ch01" / "orchestrator-source-index.md"
     text = index.read_text(encoding="utf-8")
@@ -1055,19 +1054,19 @@ def test_parser_selection_and_preflight_contract(tmp: Path) -> None:
         with patch.object(library, "env_value", return_value="real-key"):
             assert library.doctor(argparse.Namespace(no_secrets=False, parser=checked_parser)) == 0
 
-    from _meta.scripts import library_phase1_ocr as phase1
+    from domain_library import library_phase1_ocr as phase1
 
     with patch.object(
         sys,
         "argv",
-        [str(root / "_meta" / "scripts" / "library_phase1_ocr.py"), "--slug", "book", "--pdf", "book.pdf"],
+        ["library_phase1_ocr", "--slug", "book", "--pdf", "book.pdf"],
     ):
         assert phase1.parse_args().parser == "firecrawl-pdf-inspector"
     with patch.object(
         sys,
         "argv",
         [
-            str(root / "_meta" / "scripts" / "library_phase1_ocr.py"),
+            "library_phase1_ocr",
             "--slug",
             "book",
             "--pdf",
@@ -1081,7 +1080,8 @@ def test_parser_selection_and_preflight_contract(tmp: Path) -> None:
     rejected = run(
         [
             sys.executable,
-            str(root / "_meta" / "scripts" / "library_phase1_ocr.py"),
+            "-m",
+            "domain_library.library_phase1_ocr",
             "--wiki",
             str(tmp / "early-reject"),
             "--slug",
@@ -1119,7 +1119,7 @@ def test_phase31_rejects_wrong_slug_blocks(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-source-wrong"
     raw = write_phase31_fixture(wiki, slug, wrong_block=True)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase31_source_index.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase31_source_index", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 2
     report = json.loads((raw / "source-index-report.json").read_text(encoding="utf-8"))
     assert report["status"] == "FAIL"
@@ -1131,7 +1131,7 @@ def test_phase31_rejects_duplicate_block_ids(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-source-duplicate"
     raw = write_phase31_fixture(wiki, slug, duplicate=True)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase31_source_index.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase31_source_index", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 2
     report = json.loads((raw / "source-index-report.json").read_text(encoding="utf-8"))
     assert report["status"] == "FAIL"
@@ -1145,7 +1145,7 @@ def test_phase31_supports_split_part_units(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-source-part"
     raw = write_phase31_fixture(wiki, slug, split_part=True)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase31_source_index.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase31_source_index", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     index = wiki / "_meta" / "extractions" / slug / "team-ch08-part02" / "orchestrator-source-index.md"
     assert index.exists()
@@ -1158,9 +1158,9 @@ def test_phase32_noop_writes_gate(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-size-noop"
     raw = write_phase31_fixture(wiki, slug)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase31_source_index.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase31_source_index", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase32_size_split.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase32_size_split", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     report = json.loads((raw / "size-split-report.json").read_text(encoding="utf-8"))
     assert report["status"] == "PASS"
@@ -1176,9 +1176,9 @@ def test_phase32_splits_and_regenerates_indexes(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-size-split"
     raw = write_phase32_oversize_fixture(wiki, slug)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase31_source_index.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase31_source_index", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase32_size_split.py"), "--slug", slug, "--wiki", str(wiki), "--max-lines", "25"])
+    proc = run([sys.executable, "-m", "domain_library.library_phase32_size_split", "--slug", slug, "--wiki", str(wiki), "--max-lines", "25"])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     report = json.loads((raw / "size-split-report.json").read_text(encoding="utf-8"))
     assert report["status"] == "PASS"
@@ -1200,9 +1200,9 @@ def test_phase32_inherits_resolved_vision_markers(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-size-vision"
     raw = write_phase32_oversize_fixture(wiki, slug, marker=True)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase31_source_index.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase31_source_index", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase32_size_split.py"), "--slug", slug, "--wiki", str(wiki), "--max-lines", "25"])
+    proc = run([sys.executable, "-m", "domain_library.library_phase32_size_split", "--slug", slug, "--wiki", str(wiki), "--max-lines", "25"])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     vision_report = json.loads((raw / "vision-enrichment-report.json").read_text(encoding="utf-8"))
     assert vision_report["status"] == "PASS"
@@ -1217,9 +1217,9 @@ def test_phase32_rejects_nested_oversized_parts(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-size-nested"
     raw = write_phase32_oversize_fixture(wiki, slug, split_part=True)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase31_source_index.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase31_source_index", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase32_size_split.py"), "--slug", slug, "--wiki", str(wiki), "--max-lines", "25"])
+    proc = run([sys.executable, "-m", "domain_library.library_phase32_size_split", "--slug", slug, "--wiki", str(wiki), "--max-lines", "25"])
     assert proc.returncode == 2
     report = json.loads((raw / "size-split-report.json").read_text(encoding="utf-8"))
     assert report["status"] == "FAIL"
@@ -1230,9 +1230,9 @@ def test_phase32_rejects_nested_oversized_parts(tmp: Path) -> None:
 
 def prepare_phase33_fixture(wiki: Path, slug: str) -> Path:
     raw = write_phase31_fixture(wiki, slug)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase31_source_index.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase31_source_index", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase32_size_split.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase32_size_split", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     os.environ.pop("AGENT_PROFILE_DIR", None)
     return raw
@@ -1256,13 +1256,13 @@ def dispatch_result_for_plan(slug: str, plan: dict[str, Any]) -> dict[str, Any]:
 
 def record_phase33_fixture(wiki: Path, slug: str) -> Path:
     raw = prepare_phase33_fixture(wiki, slug)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase33_dispatch.py"), "--slug", slug, "--wiki", str(wiki), "--prepare"])
+    proc = run([sys.executable, "-m", "domain_library.library_phase33_dispatch", "--slug", slug, "--wiki", str(wiki), "--prepare"])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     plan = json.loads((wiki / "_meta" / "extractions" / slug / "specialist-dispatch-plan.json").read_text(encoding="utf-8"))
     write_phase34_outputs(wiki, slug)
     result_path = wiki / "_meta" / "extractions" / slug / "dispatch-result.json"
     result_path.write_text(json.dumps(dispatch_result_for_plan(slug, plan)), encoding="utf-8")
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase33_dispatch.py"), "--slug", slug, "--wiki", str(wiki), "--record", "--dispatch-result", str(result_path)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase33_dispatch", "--slug", slug, "--wiki", str(wiki), "--record", "--dispatch-result", str(result_path)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     return raw
 
@@ -1327,7 +1327,7 @@ def write_phase34_outputs(wiki: Path, slug: str, *, omit_lane: str | None = None
 def pass_phase34_fixture(wiki: Path, slug: str) -> Path:
     raw = record_phase33_fixture(wiki, slug)
     write_phase34_outputs(wiki, slug)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase34_verify.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase34_verify", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     return raw
 
@@ -1336,7 +1336,7 @@ def test_phase33_prepare_writes_dispatch_payload(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-dispatch-prepare"
     prepare_phase33_fixture(wiki, slug)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase33_dispatch.py"), "--slug", slug, "--wiki", str(wiki), "--prepare"])
+    proc = run([sys.executable, "-m", "domain_library.library_phase33_dispatch", "--slug", slug, "--wiki", str(wiki), "--prepare"])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     plan = json.loads((wiki / "_meta" / "extractions" / slug / "specialist-dispatch-plan.json").read_text(encoding="utf-8"))
     assert plan["status"] == "READY_FOR_DISPATCH"
@@ -1375,7 +1375,7 @@ def test_phase33_prepare_rejects_missing_native_agent(tmp: Path) -> None:
         dest.write_text(profile.read_text(encoding="utf-8"), encoding="utf-8")
     os.environ["AGENT_PROFILE_DIR"] = str(agent_dir)
     (agent_dir / "domain-math" / "math.md").unlink()
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase33_dispatch.py"), "--slug", slug, "--wiki", str(wiki), "--prepare"])
+    proc = run([sys.executable, "-m", "domain_library.library_phase33_dispatch", "--slug", slug, "--wiki", str(wiki), "--prepare"])
     assert proc.returncode == 2
     assert "agent profile for math missing or empty" in proc.stderr
     os.environ.pop("AGENT_PROFILE_DIR", None)
@@ -1385,7 +1385,7 @@ def test_phase33_record_writes_gate_after_jobs_recorded(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-dispatch-record"
     prepare_phase33_fixture(wiki, slug)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase33_dispatch.py"), "--slug", slug, "--wiki", str(wiki), "--prepare"])
+    proc = run([sys.executable, "-m", "domain_library.library_phase33_dispatch", "--slug", slug, "--wiki", str(wiki), "--prepare"])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     plan_path = wiki / "_meta" / "extractions" / slug / "specialist-dispatch-plan.json"
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
@@ -1396,7 +1396,7 @@ def test_phase33_record_writes_gate_after_jobs_recorded(tmp: Path) -> None:
         task["tokens_out"] = 2
     result_path = wiki / "_meta" / "extractions" / slug / "dispatch-result.json"
     result_path.write_text(json.dumps(result), encoding="utf-8")
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase33_dispatch.py"), "--slug", slug, "--wiki", str(wiki), "--record", "--dispatch-result", str(result_path)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase33_dispatch", "--slug", slug, "--wiki", str(wiki), "--record", "--dispatch-result", str(result_path)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     report = json.loads((wiki / "_meta" / "extractions" / slug / "specialist-dispatch-report.json").read_text(encoding="utf-8"))
     assert report["status"] == "PASS"
@@ -1418,7 +1418,7 @@ def test_phase33_record_accepts_alternate_runtime_shape(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-dispatch-no-canary"
     prepare_phase33_fixture(wiki, slug)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase33_dispatch.py"), "--slug", slug, "--wiki", str(wiki), "--prepare"])
+    proc = run([sys.executable, "-m", "domain_library.library_phase33_dispatch", "--slug", slug, "--wiki", str(wiki), "--prepare"])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     plan = json.loads((wiki / "_meta" / "extractions" / slug / "specialist-dispatch-plan.json").read_text(encoding="utf-8"))
     result = dispatch_result_for_plan(slug, plan)
@@ -1426,7 +1426,7 @@ def test_phase33_record_accepts_alternate_runtime_shape(tmp: Path) -> None:
     result = {"slug": slug, "results": [{"id": item["id"], "run_id": item["job_id"], "task_id": item["runtime_task_id"], "launcher": item["runtime"], "model_id": item["model"]} for item in result["tasks"]]}
     result_path = wiki / "_meta" / "extractions" / slug / "dispatch-result.json"
     result_path.write_text(json.dumps(result), encoding="utf-8")
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase33_dispatch.py"), "--slug", slug, "--wiki", str(wiki), "--record", "--dispatch-result", str(result_path)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase33_dispatch", "--slug", slug, "--wiki", str(wiki), "--record", "--dispatch-result", str(result_path)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
 
 
@@ -1435,7 +1435,7 @@ def test_phase33_record_rejects_synthetic_job_ids(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-dispatch-synthetic"
     prepare_phase33_fixture(wiki, slug)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase33_dispatch.py"), "--slug", slug, "--wiki", str(wiki), "--prepare"])
+    proc = run([sys.executable, "-m", "domain_library.library_phase33_dispatch", "--slug", slug, "--wiki", str(wiki), "--prepare"])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     plan = json.loads((wiki / "_meta" / "extractions" / slug / "specialist-dispatch-plan.json").read_text(encoding="utf-8"))
     result = dispatch_result_for_plan(slug, plan)
@@ -1444,7 +1444,7 @@ def test_phase33_record_rejects_synthetic_job_ids(tmp: Path) -> None:
     first["job_id"] = f"fake-{first['id']}"
     result_path = wiki / "_meta" / "extractions" / slug / "dispatch-result.json"
     result_path.write_text(json.dumps(result), encoding="utf-8")
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase33_dispatch.py"), "--slug", slug, "--wiki", str(wiki), "--record", "--dispatch-result", str(result_path)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase33_dispatch", "--slug", slug, "--wiki", str(wiki), "--record", "--dispatch-result", str(result_path)])
     assert proc.returncode == 2
     assert "synthetic identifier" in proc.stderr
 
@@ -1454,7 +1454,7 @@ def test_phase33_record_rejects_missing_job_ids(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-dispatch-missing"
     prepare_phase33_fixture(wiki, slug)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase33_dispatch.py"), "--slug", slug, "--wiki", str(wiki), "--prepare"])
+    proc = run([sys.executable, "-m", "domain_library.library_phase33_dispatch", "--slug", slug, "--wiki", str(wiki), "--prepare"])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     plan = json.loads((wiki / "_meta" / "extractions" / slug / "specialist-dispatch-plan.json").read_text(encoding="utf-8"))
     result = dispatch_result_for_plan(slug, plan)
@@ -1462,7 +1462,7 @@ def test_phase33_record_rejects_missing_job_ids(tmp: Path) -> None:
     result["tasks"] = result["tasks"][:-1]
     result_path = wiki / "_meta" / "extractions" / slug / "dispatch-result.json"
     result_path.write_text(json.dumps(result), encoding="utf-8")
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase33_dispatch.py"), "--slug", slug, "--wiki", str(wiki), "--record", "--dispatch-result", str(result_path)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase33_dispatch", "--slug", slug, "--wiki", str(wiki), "--record", "--dispatch-result", str(result_path)])
     assert proc.returncode == 2
     gate = json.loads((wiki / "_meta" / "extractions" / slug / "gates" / "phase-3.3.json").read_text(encoding="utf-8"))
     assert gate["status"] == "FAIL"
@@ -1472,18 +1472,18 @@ def test_pipeline_manifest_consumes_runtime_dispatch(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-dispatch-manifest"
     raw = prepare_phase33_fixture(wiki, slug)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase33_dispatch.py"), "--slug", slug, "--wiki", str(wiki), "--prepare"])
+    proc = run([sys.executable, "-m", "domain_library.library_phase33_dispatch", "--slug", slug, "--wiki", str(wiki), "--prepare"])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     plan = json.loads((wiki / "_meta" / "extractions" / slug / "specialist-dispatch-plan.json").read_text(encoding="utf-8"))
     write_phase34_outputs(wiki, slug)
     result_path = wiki / "_meta" / "extractions" / slug / "dispatch-result.json"
     result_path.write_text(json.dumps(dispatch_result_for_plan(slug, plan)), encoding="utf-8")
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase33_dispatch.py"), "--slug", slug, "--wiki", str(wiki), "--record", "--dispatch-result", str(result_path)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase33_dispatch", "--slug", slug, "--wiki", str(wiki), "--record", "--dispatch-result", str(result_path)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     manifest_path = wiki / "_meta" / "extractions" / slug / "pipeline-run-manifest.json"
     proc = run([
         sys.executable,
-        str(SCRIPT_DIR / "pipeline_run_manifest.py"),
+        "-m", "domain_library.pipeline_run_manifest",
         "--slug",
         slug,
         "--wiki",
@@ -1505,7 +1505,7 @@ def test_pipeline_manifest_consumes_runtime_dispatch(tmp: Path) -> None:
 
 
 def test_claim_confidence_schema_matrix(tmp: Path) -> None:
-    from _meta.scripts.schemas.extraction_schema import Claim
+    from domain_library.extraction_schema import Claim
 
     base = {
         "text": "This fixture claim contains enough text to validate.",
@@ -1542,7 +1542,7 @@ def test_phase34_demotes_wrong_quote_without_failing_lane(tmp: Path) -> None:
         for index in range(5)
     ]
     schema_path.write_text(json.dumps(schema), encoding="utf-8")
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase34_verify.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase34_verify", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     report = json.loads((wiki / "_meta" / "extractions" / slug / "specialist-verification.json").read_text(encoding="utf-8"))
     defs = next(row for row in report["results"] if row["lane"] == "defs")
@@ -1552,7 +1552,7 @@ def test_phase34_demotes_wrong_quote_without_failing_lane(tmp: Path) -> None:
 
 
 def test_phase5_format_page_round_trip_preserves_obsidian_and_latex(tmp: Path) -> None:
-    from _meta.scripts import library_phase5_pages as phase5
+    from domain_library import library_phase5_pages as phase5
 
     page = """---
 title: Formatter
@@ -1577,7 +1577,7 @@ $$
 
 
 def test_format_pages_runner_previews_then_applies(tmp: Path) -> None:
-    from _meta.scripts.format_pages import format_existing_pages
+    from domain_library.format_pages import format_existing_pages
 
     wiki = tmp / "wiki"
     page = wiki / "concepts" / "page.md"
@@ -1592,7 +1592,7 @@ def test_format_pages_runner_previews_then_applies(tmp: Path) -> None:
 
 
 def test_phase5_marks_inferred_claims(tmp: Path) -> None:
-    from _meta.scripts import library_phase5_pages as phase5
+    from domain_library import library_phase5_pages as phase5
 
     block_id = "book-marker-ch01-0001"
     presentation = phase5.Presentation(
@@ -1621,7 +1621,7 @@ def test_phase5_marks_inferred_claims(tmp: Path) -> None:
 
 
 def test_phase4_downweights_and_groups_ambiguous_claims(tmp: Path) -> None:
-    from _meta.scripts import library_phase4_merge_score as phase4
+    from domain_library import library_phase4_merge_score as phase4
 
     claims = [
         {
@@ -1650,7 +1650,7 @@ def test_phase34_verifies_outputs_schema_and_manifest(tmp: Path) -> None:
     slug = "book-verify-pass"
     record_phase33_fixture(wiki, slug)
     write_phase34_outputs(wiki, slug)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase34_verify.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase34_verify", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     report = json.loads((wiki / "_meta" / "extractions" / slug / "specialist-verification.json").read_text(encoding="utf-8"))
     assert report["status"] == "PASS"
@@ -1673,7 +1673,7 @@ def test_phase34_rejects_missing_markdown_output(tmp: Path) -> None:
     slug = "book-verify-missing"
     record_phase33_fixture(wiki, slug)
     write_phase34_outputs(wiki, slug, omit_lane="math")
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase34_verify.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase34_verify", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 2
     report = json.loads((wiki / "_meta" / "extractions" / slug / "specialist-verification.json").read_text(encoding="utf-8"))
     assert report["status"] == "FAIL"
@@ -1688,7 +1688,7 @@ def test_phase34_rejects_invalid_schema_output(tmp: Path) -> None:
     slug = "book-verify-schema"
     record_phase33_fixture(wiki, slug)
     write_phase34_outputs(wiki, slug, invalid_schema_lane="defs")
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase34_verify.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase34_verify", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 2
     schema_report = json.loads((wiki / "_meta" / "extractions" / slug / "schema-validation-report.json").read_text(encoding="utf-8"))
     assert schema_report["status"] == "FAIL"
@@ -1703,7 +1703,7 @@ def test_phase34_rejects_evidence_hygiene_defects(tmp: Path) -> None:
     write_phase34_outputs(wiki, slug)
     qcontext = wiki / "_meta" / "extractions" / slug / "team-ch01" / "domain-empirical-context.md"
     qcontext.write_text(qcontext.read_text(encoding="utf-8") + f"\n- related_to::[[concept]]\n- extracted_from::[[{slug}]]\n", encoding="utf-8")
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase34_verify.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase34_verify", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 2
     report = json.loads((wiki / "_meta" / "extractions" / slug / "specialist-verification.json").read_text(encoding="utf-8"))
     failures = "\n".join(report["failures"])
@@ -1716,7 +1716,7 @@ def test_phase35_assembles_and_gates_presentations(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-present-pass"
     pass_phase34_fixture(wiki, slug)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase35_presentations.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase35_presentations", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     presentation = wiki / "_meta" / "extractions" / slug / "team-ch01" / "team-ch01-presentation.md"
     text = presentation.read_text(encoding="utf-8")
@@ -1758,7 +1758,7 @@ def test_phase35_rejects_missing_presentation_section(tmp: Path) -> None:
     pass_phase34_fixture(wiki, slug)
     qmath = wiki / "_meta" / "extractions" / slug / "team-ch01" / "domain-math.md"
     qmath.write_text(f"## Different Header\nStill cites ^{slug}-ch01-0002.\n> ![[raw/papers/{slug}/chapters/ch-01-concept#^{slug}-ch01-0002]]\n", encoding="utf-8")
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase35_presentations.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase35_presentations", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 2
     report = json.loads((wiki / "_meta" / "extractions" / slug / "presentation-report.json").read_text(encoding="utf-8"))
     assert report["status"] == "FAIL"
@@ -1773,7 +1773,7 @@ def test_phase35_rejects_insufficient_author_quotes(tmp: Path) -> None:
     pass_phase34_fixture(wiki, slug)
     qdefs = wiki / "_meta" / "extractions" / slug / "team-ch01" / "domain-definitions.md"
     qdefs.write_text(f"## Executive Summary\nConcept summary cites ^{slug}-ch01-0001.\n\n## Author's Words\n> \"A concept is defined as a named idea in a source.\"\n\n— Ch. 1, block ^{slug}-ch01-0001\n\n> ![[raw/papers/{slug}/chapters/ch-01-concept#^{slug}-ch01-0001]]\n\n## Rich Definitions\nDefinition analysis cites ^{slug}-ch01-0001.\n", encoding="utf-8")
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase35_presentations.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase35_presentations", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 2
     report = json.loads((wiki / "_meta" / "extractions" / slug / "presentation-report.json").read_text(encoding="utf-8"))
     assert report["status"] == "FAIL"
@@ -1782,7 +1782,7 @@ def test_phase35_rejects_insufficient_author_quotes(tmp: Path) -> None:
 
 def pass_phase35_fixture(wiki: Path, slug: str) -> Path:
     raw = pass_phase34_fixture(wiki, slug)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase35_presentations.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase35_presentations", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     return raw
 
@@ -1809,7 +1809,7 @@ def test_phase4_prepare_scores_filters_and_awaits_confirmation(tmp: Path) -> Non
     inject_source_index_comment_marker(wiki, slug)
     proc = run([
         sys.executable,
-        str(SCRIPT_DIR / "library_phase4_merge_score.py"),
+        "-m", "domain_library.library_phase4_merge_score",
         "--slug",
         slug,
         "--wiki",
@@ -1852,7 +1852,7 @@ def test_phase4_confirm_writes_pass_gate(tmp: Path) -> None:
     pass_phase35_fixture(wiki, slug)
     proc = run([
         sys.executable,
-        str(SCRIPT_DIR / "library_phase4_merge_score.py"),
+        "-m", "domain_library.library_phase4_merge_score",
         "--slug",
         slug,
         "--wiki",
@@ -1867,7 +1867,7 @@ def test_phase4_confirm_writes_pass_gate(tmp: Path) -> None:
     selection.write_text(json.dumps({"confirmed_slugs": ["defs-concept", "math-concept"]}), encoding="utf-8")
     proc = run([
         sys.executable,
-        str(SCRIPT_DIR / "library_phase4_merge_score.py"),
+        "-m", "domain_library.library_phase4_merge_score",
         "--slug",
         slug,
         "--wiki",
@@ -1898,7 +1898,7 @@ def test_phase4_rejects_dead_block_ids(tmp: Path) -> None:
     schema_file.write_text(json.dumps(data), encoding="utf-8")
     proc = run([
         sys.executable,
-        str(SCRIPT_DIR / "library_phase4_merge_score.py"),
+        "-m", "domain_library.library_phase4_merge_score",
         "--slug",
         slug,
         "--wiki",
@@ -1918,7 +1918,7 @@ def pass_phase4_fixture(wiki: Path, slug: str, selected: list[str] | None = None
     raw = pass_phase35_fixture(wiki, slug)
     proc = run([
         sys.executable,
-        str(SCRIPT_DIR / "library_phase4_merge_score.py"),
+        "-m", "domain_library.library_phase4_merge_score",
         "--slug",
         slug,
         "--wiki",
@@ -1933,7 +1933,7 @@ def pass_phase4_fixture(wiki: Path, slug: str, selected: list[str] | None = None
     selection.write_text(json.dumps({"confirmed_slugs": selected or ["defs-concept", "math-concept"]}), encoding="utf-8")
     proc = run([
         sys.executable,
-        str(SCRIPT_DIR / "library_phase4_merge_score.py"),
+        "-m", "domain_library.library_phase4_merge_score",
         "--slug",
         slug,
         "--wiki",
@@ -1977,7 +1977,7 @@ def test_phase5_writes_pages_from_team_presentations(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-phase5-pass"
     pass_phase4_fixture(wiki, slug)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase5_pages.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase5_pages", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     root = wiki / "_meta" / "extractions" / slug
     report = json.loads((root / "page-build-report.json").read_text(encoding="utf-8"))
@@ -2008,7 +2008,7 @@ def test_phase5_requires_phase4_confirmation_pass(tmp: Path) -> None:
     pass_phase35_fixture(wiki, slug)
     proc = run([
         sys.executable,
-        str(SCRIPT_DIR / "library_phase4_merge_score.py"),
+        "-m", "domain_library.library_phase4_merge_score",
         "--slug",
         slug,
         "--wiki",
@@ -2018,7 +2018,7 @@ def test_phase5_requires_phase4_confirmation_pass(tmp: Path) -> None:
         "3",
     ])
     assert proc.returncode == 0, proc.stderr + proc.stdout
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase5_pages.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase5_pages", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 2
     gate = json.loads((wiki / "_meta" / "extractions" / slug / "gates" / "phase-5.json").read_text(encoding="utf-8"))
     assert gate["status"] == "FAIL"
@@ -2031,7 +2031,7 @@ def test_phase5_rejects_existing_page_without_force(tmp: Path) -> None:
     concepts = wiki / "concepts"
     concepts.mkdir(exist_ok=True)
     (concepts / "defs-concept.md").write_text("existing page\n", encoding="utf-8")
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase5_pages.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase5_pages", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 2
     report = json.loads((wiki / "_meta" / "extractions" / slug / "page-build-report.json").read_text(encoding="utf-8"))
     assert report["status"] == "FAIL"
@@ -2053,7 +2053,7 @@ def test_block_annotator_scans_fallback_chunks(tmp: Path) -> None:
     ch = tmp / "chapters"; ch.mkdir()
     (ch / "part-001.md").write_text("# Fallback\n\nConcept paragraph\nBeta paragraph\n", encoding="utf-8")
     (ch / "part-002.md").write_text("Gamma paragraph\n", encoding="utf-8")
-    proc = run([sys.executable, str(SCRIPT_DIR / "block_annotator.py"), "--input-dir", str(ch), "--slug", "slug", "--json"])
+    proc = run([sys.executable, "-m", "domain_library.block_annotator", "--input-dir", str(ch), "--slug", "slug", "--json"])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     text = "\n".join(p.read_text(encoding="utf-8") for p in sorted(ch.glob("*.md")))
     assert "^slug-ch00-0001" in text
@@ -2112,18 +2112,18 @@ def test_phase4_flags_duplicates_and_confirm_refuses(tmp: Path) -> None:
     twin["concepts"] = twin_concepts
     (schema / "ch01-defs-twin.json").write_text(json.dumps(twin), encoding="utf-8")
     (wiki / "concepts").mkdir(parents=True, exist_ok=True)
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase4_merge_score.py"), "--slug", slug, "--wiki", str(wiki), "--prepare", "--min-score", "0"])
+    proc = run([sys.executable, "-m", "domain_library.library_phase4_merge_score", "--slug", slug, "--wiki", str(wiki), "--prepare", "--min-score", "0"])
     assert proc.returncode == 0, proc.stderr + proc.stdout
     candidates = json.loads((wiki / "_meta" / "extractions" / slug / "concept-selection-candidates.json").read_text(encoding="utf-8"))
     flagged_pairs = [set(f["slugs"]) for f in candidates["duplicate_flags"] if f["kind"] == "in-batch"]
     assert any({"defs-concept", "defs-concept-rate"} == pair for pair in flagged_pairs), candidates["duplicate_flags"]
     selection = wiki / "_meta" / "extractions" / slug / "phase4-user-selection.json"
     selection.write_text(json.dumps({"confirmed_slugs": ["defs-concept", "defs-concept-rate"]}), encoding="utf-8")
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase4_merge_score.py"), "--slug", slug, "--wiki", str(wiki), "--confirm", "--selection", str(selection)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase4_merge_score", "--slug", slug, "--wiki", str(wiki), "--confirm", "--selection", str(selection)])
     assert proc.returncode == 2
     assert "duplicate-flagged" in proc.stderr
     selection.write_text(json.dumps({"confirmed_slugs": ["defs-concept"]}), encoding="utf-8")
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase4_merge_score.py"), "--slug", slug, "--wiki", str(wiki), "--confirm", "--selection", str(selection)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase4_merge_score", "--slug", slug, "--wiki", str(wiki), "--confirm", "--selection", str(selection)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
 
 
@@ -2136,7 +2136,7 @@ def test_phase35_rejects_dead_embed_target(tmp: Path) -> None:
         f"## Author's Formulation\n$$x_t = r_t - b_t$$\n— block ^{slug}-ch01-0002\n> ![[source#^{slug}-ch01-0002]]\n",
         encoding="utf-8",
     )
-    proc = run([sys.executable, str(SCRIPT_DIR / "library_phase35_presentations.py"), "--slug", slug, "--wiki", str(wiki)])
+    proc = run([sys.executable, "-m", "domain_library.library_phase35_presentations", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 2
     report = json.loads((wiki / "_meta" / "extractions" / slug / "presentation-report.json").read_text(encoding="utf-8"))
     assert report["status"] == "FAIL"
@@ -2293,7 +2293,7 @@ def test_slug_traversal_rejected_before_filesystem_write(tmp: Path) -> None:
 
 
 def test_source_hash_collision_rejected(tmp: Path) -> None:
-    from _meta.scripts import library_phase1_ocr as phase1
+    from domain_library import library_phase1_ocr as phase1
     raw = tmp / "raw"
     raw.mkdir()
     (raw / "source-manifest.json").write_text(json.dumps({"sha256": "a" * 64}), encoding="utf-8")
@@ -2306,7 +2306,7 @@ def test_source_hash_collision_rejected(tmp: Path) -> None:
 
 
 def test_phase1_chunking_and_resume_contract(tmp: Path) -> None:
-    from _meta.scripts import library_phase1_ocr as phase1
+    from domain_library import library_phase1_ocr as phase1
     from pypdf import PdfReader, PdfWriter
 
     source = tmp / "source.pdf"
@@ -2366,7 +2366,7 @@ SIDECAR_INSPECTION_JSON = """
 
 def test_firecrawl_sidecar_normalizes_ordered_pages_and_preserves_glm_regions(tmp: Path) -> None:
     from domain_library.firecrawl_pdf_inspector import decode_inspection_json
-    from _meta.scripts import library_phase1_ocr as phase1
+    from domain_library import library_phase1_ocr as phase1
 
     plan = phase1.plan_firecrawl_normalization(decode_inspection_json(SIDECAR_INSPECTION_JSON))
     assert plan["fallback_pages"] == [2, 4]
@@ -2412,7 +2412,7 @@ def test_firecrawl_sidecar_normalizes_ordered_pages_and_preserves_glm_regions(tm
 
 def test_firecrawl_sidecar_rejects_invalid_contracts_and_keeps_glm_normalization(tmp: Path) -> None:
     from domain_library.firecrawl_pdf_inspector import FirecrawlInspectorError, decode_inspection_json
-    from _meta.scripts import library_phase1_ocr as phase1
+    from domain_library import library_phase1_ocr as phase1
 
     cases = {
         "bad pdf-inspector revision": lambda value: value.__setitem__("pdf_inspector_revision", "wrong"),
@@ -2456,7 +2456,7 @@ def test_atomic_json_write_leaves_no_partial_file(tmp: Path) -> None:
 
 
 def test_cost_ledger_append_and_audit_summary(tmp: Path) -> None:
-    from _meta.scripts.library_audit import cost_summary
+    from domain_library.library_audit import cost_summary
     from domain_library.common import record_cost
 
     wiki = tmp / "wiki"
@@ -2475,7 +2475,7 @@ def test_cost_ledger_append_and_audit_summary(tmp: Path) -> None:
 
 
 def test_alternate_three_lane_domain_configuration(tmp: Path) -> None:
-    from _meta.scripts import library_phase33_dispatch as phase33
+    from domain_library import library_phase33_dispatch as phase33
     wiki = tmp / "wiki"
     config = json.loads((default_wiki() / "_meta" / "config" / "domain.json").read_text(encoding="utf-8"))
     config["lanes"] = config["lanes"][:3]
@@ -2489,7 +2489,7 @@ def test_alternate_three_lane_domain_configuration(tmp: Path) -> None:
 
 
 def test_finalization_requires_audit_and_reaches_done(tmp: Path) -> None:
-    from _meta.scripts import library_audit
+    from domain_library import library_audit
     wiki = tmp / "wiki"
     slug = "book-final"
     root = wiki / "_meta" / "extractions" / slug

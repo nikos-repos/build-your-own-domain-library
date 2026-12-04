@@ -15,7 +15,7 @@ from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
-from _meta.scripts.extraction_units import ExtractionUnit, discover_units
+from domain_library.extraction_units import ExtractionUnit, discover_units
 
 DEFAULT_WIKI = default_wiki()
 CATEGORIES = [

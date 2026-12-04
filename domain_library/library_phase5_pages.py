@@ -22,11 +22,11 @@ from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
-from _meta.scripts import blockid_validator
-from _meta.scripts import latex_slug_filter
-from _meta.scripts import team_presentation_assembler as presentation_assembler
-from _meta.scripts import wiki_integrity
-from _meta.scripts import yaml_serializer
+from domain_library import blockid_validator
+from domain_library import latex_slug_filter
+from domain_library import team_presentation_assembler as presentation_assembler
+from domain_library import wiki_integrity
+from domain_library import yaml_serializer
 
 try:
     import yaml

@@ -13,7 +13,7 @@ Keep changes small and prove the user-visible behavior they protect.
 5. Run the checks below before requesting review.
 
 ```bash
-python3 -m py_compile _meta/scripts/*.py
+python3 -m compileall -q domain_library
 python -m tests.library_pipeline_test_suite
 bash _meta/scripts/docs_drift_check.sh .
 ```

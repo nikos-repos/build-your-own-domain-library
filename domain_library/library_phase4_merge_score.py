@@ -18,9 +18,9 @@ from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
-from _meta.scripts import blockid_validator
-from _meta.scripts import latex_slug_filter
-from _meta.scripts import scoring_layer
+from domain_library import blockid_validator
+from domain_library import latex_slug_filter
+from domain_library import scoring_layer
 
 DEFAULT_WIKI = default_wiki()
 RUNNER = "library_phase4_merge_score.py"

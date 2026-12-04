@@ -13,9 +13,9 @@ from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
-from _meta.scripts.image_chapter_mapper import map_chapter_images
-from _meta.scripts.resolve_ocr_output import resolve as resolve_ocr
-from _meta.scripts.verify_image_refs import verify as verify_image_refs
+from domain_library.image_chapter_mapper import map_chapter_images
+from domain_library.resolve_ocr_output import resolve as resolve_ocr
+from domain_library.verify_image_refs import verify as verify_image_refs
 
 DEFAULT_WIKI = default_wiki()
 

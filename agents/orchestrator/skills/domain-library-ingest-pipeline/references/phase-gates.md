@@ -59,6 +59,6 @@ overwrite policy and is not required for metadata invalidation.
 ## Required smoke tests before approval install
 
 ```bash
-python3 -m py_compile _meta/scripts/*.py
+python3 -m compileall -q domain_library
 python -m tests.library_pipeline_test_suite
 ```

@@ -19,7 +19,7 @@ import re
 import sys
 from pathlib import Path
 from domain_library.common import write_json
-from _meta.scripts._minhash import estimated_jaccard, signature, words
+from domain_library._minhash import estimated_jaccard, signature, words
 from typing import Set, List, Dict
 
 

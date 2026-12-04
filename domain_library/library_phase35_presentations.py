@@ -20,10 +20,10 @@ from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
-from _meta.scripts import library_phase31_source_index as phase31
-from _meta.scripts import team_presentation_assembler as assembler
-from _meta.scripts import wiki_integrity
-from _meta.scripts.extraction_units import ExtractionUnit, discover_units
+from domain_library import library_phase31_source_index as phase31
+from domain_library import team_presentation_assembler as assembler
+from domain_library import wiki_integrity
+from domain_library.extraction_units import ExtractionUnit, discover_units
 
 DEFAULT_WIKI = default_wiki()
 RUNNER = "library_phase35_presentations.py"

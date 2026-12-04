@@ -16,7 +16,7 @@ from domain_library.paths import default_wiki
 from domain_library.common import pipeline_parser
 from typing import Any
 
-from _meta.scripts.extraction_units import discover_units
+from domain_library.extraction_units import discover_units
 from domain_library.common import configured_lanes, load_domain_config, write_json
 
 SCRIPT_DIR = Path(__file__).resolve().parent

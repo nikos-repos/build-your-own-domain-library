@@ -1,6 +1,6 @@
 # Deterministic indexing contract
 
-Phase 3.1 is implemented by `_meta/scripts/library_phase31_source_index.py`.
+Phase 3.1 is implemented by `domain_library/library_phase31_source_index.py`.
 This reference explains its current contract; the runner remains the source of
 truth.
 

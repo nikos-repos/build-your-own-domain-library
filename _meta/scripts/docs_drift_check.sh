@@ -22,7 +22,7 @@ HITS=$(grep -rn '\[\[source#' _meta/contracts _meta/templates agents/orchestrato
 if [ -n "$HITS" ]; then echo "$HITS"; note "banned [[source# embed form in a live instruction doc"; fi
 
 echo "== 3. referenced pipeline scripts that do not exist =="
-for f in $(grep -rhoE '_meta/scripts/[a-z0-9_]+\.py' ./*.md "${DOC_ROOTS[@]}" 2>/dev/null | sort -u); do
+for f in $(grep -rhoE 'domain_library/[a-z0-9_]+\.py' ./*.md "${DOC_ROOTS[@]}" 2>/dev/null | sort -u); do
   [ -f "$f" ] || note "docs reference $f but it does not exist"
 done
 
@@ -50,8 +50,8 @@ if [ -n "$HITS" ]; then echo "$HITS"; note "private-era banned string above — 
 echo "== 6. referenced repo paths that do not exist =="
 # Scope: path-shaped references into trees that must always resolve.
 # Excludes templated paths ($SLUG, <slug>) by charset.
-for f in $(grep -rhoE '(_meta/(scripts|schemas|agents|contracts|config|templates)|agents/orchestrator)/[A-Za-z0-9_./-]+\.(py|md|json|sh)' \
-    ./*.md agents _meta/scripts library.py 2>/dev/null | sort -u); do
+for f in $(grep -rhoE '(_meta/(contracts|config|templates)|agents/orchestrator|domain_library)/[A-Za-z0-9_./-]+\.(py|md|json|sh)' \
+    ./*.md agents domain_library library.py 2>/dev/null | sort -u); do
   [ -e "$f" ] || note "referenced path $f does not exist"
 done
 

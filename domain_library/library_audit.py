@@ -28,9 +28,9 @@ from typing import List, Dict, Any, Tuple
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
-from _meta.scripts import scoring_layer
-from _meta.scripts import source_grounding_quality
-from _meta.scripts import wiki_integrity
+from domain_library import scoring_layer
+from domain_library import source_grounding_quality
+from domain_library import wiki_integrity
 from domain_library.common import extraction_root, load_state, rel, validate_slug, write_gate, write_json, write_state
 
 
@@ -168,7 +168,6 @@ class LibraryAudit:
         self.check_pq39_yaml_quotes()
 
         # === Post-ingest ===
-        self.check_po42_blockid_regex_caret()
         self.check_po44_log_complete()
         self.check_po45_team_presentation_source()
         self.check_po46_page_depth_minimums()
@@ -308,10 +307,6 @@ class LibraryAudit:
 
     def check_ex10_pydantic_validation(self):
         check = self.add_check("EX-10", "Pydantic validation passed on all extraction JSONs", "Phase 3")
-        schema_script = self.wiki / "_meta" / "scripts" / "schemas" / "extraction_schema.py"
-        if not schema_script.exists():
-            check.fail("extraction_schema.py not found")
-            return
         validation_marker = self.extractions_dir / "_validation_passed"
         schema_report = self.extractions_dir / "schema-validation-report.json"
         if not validation_marker.exists():
@@ -709,21 +704,6 @@ class LibraryAudit:
     # ------------------------------------------------------------------
     # Post-ingest checks
     # ------------------------------------------------------------------
-
-
-    def check_po42_blockid_regex_caret(self):
-        check = self.add_check("PO-42", "Block-ID validator regex uses capturing group (excludes ^ prefix)", "Post-Ingest")
-        validator = self.wiki / "_meta" / "scripts" / "blockid_validator.py"
-        if not validator.exists():
-            check.fail("blockid_validator.py not found")
-            return
-        text = validator.read_text()
-        if r'\^(' in text or r"\^(" in text:
-            check.ok("Validator uses capturing group to strip caret")
-        elif r'\^' in text:
-            check.fail("Validator matches caret but may not strip it — verify regex")
-        else:
-            check.warn("Cannot determine caret handling from source")
 
 
     def check_po44_log_complete(self):

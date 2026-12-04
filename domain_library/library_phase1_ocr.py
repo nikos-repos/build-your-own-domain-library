@@ -737,7 +737,7 @@ def run_fidelity_reconstructor(
     cmd = [
         sys.executable,
         "-m",
-        "_meta.scripts.fidelity_reconstructor",
+        "domain_library.fidelity_reconstructor",
         "--slug",
         slug,
         "--input",
@@ -1058,7 +1058,7 @@ def main() -> None:
     )
     gates["1"] = rel(phase1_gate, wiki)
 
-    from _meta.scripts.resolve_ocr_output import resolve
+    from domain_library.resolve_ocr_output import resolve
 
     resolved = resolve(slug, wiki)
     if resolved["images_dir_required"] and (not resolved["images_dir"] or not any(Path(resolved["images_dir"]).iterdir())):

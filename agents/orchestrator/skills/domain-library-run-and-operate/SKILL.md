@@ -45,11 +45,11 @@ phase.* If your intended command differs from its NEXT line, you are drifting. S
 Every phase runner follows the same shape:
 
 ```bash
-python3 _meta/scripts/library_phase<N>_<name>.py --slug "$SLUG" [--wiki "$WIKI"] [phase-specific flags]
+domain-library run library_phase<N>_<name> --slug "$SLUG" [--wiki "$WIKI"] [phase-specific flags]
 ```
 
-- Run from the library root; `--wiki` defaults to the repo root derived from
-  the script's location.
+- Run from the library root; `--wiki` defaults to `WIKI_PATH` or the library
+  root enclosing the current directory.
 - Exit 0 = gate PASS written. Exit 2 = gate FAIL written with the reason
   inside. Non-gate crash = bug; report it.
 - Full per-phase table with gates: `agents/orchestrator/skills/domain-library-ingest-pipeline/SKILL.md`

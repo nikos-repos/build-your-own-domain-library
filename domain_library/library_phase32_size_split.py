@@ -22,11 +22,11 @@ from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
-from _meta.scripts import library_phase30_vision as phase30
-from _meta.scripts import library_phase31_source_index as phase31
-from _meta.scripts.chapter_size_splitter import line_count, split_chapter
-from _meta.scripts.extraction_units import ExtractionUnit, discover_units
-from _meta.scripts.verify_image_refs import verify as verify_image_refs
+from domain_library import library_phase30_vision as phase30
+from domain_library import library_phase31_source_index as phase31
+from domain_library.chapter_size_splitter import line_count, split_chapter
+from domain_library.extraction_units import ExtractionUnit, discover_units
+from domain_library.verify_image_refs import verify as verify_image_refs
 
 DEFAULT_WIKI = default_wiki()
 RUNNER = "library_phase32_size_split.py"

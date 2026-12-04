@@ -19,8 +19,8 @@ from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
-from _meta.scripts.chapter_splitter import split_chapters
-from _meta.scripts.extraction_units import discover_units
+from domain_library.chapter_splitter import split_chapters
+from domain_library.extraction_units import discover_units
 
 DEFAULT_WIKI = default_wiki()
 

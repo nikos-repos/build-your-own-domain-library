@@ -43,8 +43,7 @@ The dispatcher expects a Library repository with these conventional paths. Adapt
 | `raw/papers/<slug>/`          | OCR output, reconstructed markdown, chapter files, images, and source reports.          |
 | `raw/papers/<slug>/chapters/` | Canonical split chapter/unit markdown files.                                            |
 | `_meta/extractions/<slug>/`   | Pipeline state, gates, specialist outputs, schema drafts, merge artifacts, and reports. |
-| `_meta/scripts/`              | Phase runner scripts.                                                                   |
-| `_meta/schemas/`              | Extraction JSON schemas and validators.                                                 |
+| `domain_library/`             | Pipeline package: phase runners, shared helpers, and the extraction JSON schema.        |
 | `concepts/`                   | Final PAGE_SCHEMA-compliant Library pages.                                              |
 | `index.md`                    | Library index updated after page creation.                                              |
 | `log.md`                      | Append-only ingestion/page-creation log.                                                |

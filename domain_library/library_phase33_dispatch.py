@@ -32,8 +32,8 @@ from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
-from _meta.scripts import library_phase31_source_index as phase31
-from _meta.scripts.extraction_units import ExtractionUnit, discover_units
+from domain_library import library_phase31_source_index as phase31
+from domain_library.extraction_units import ExtractionUnit, discover_units
 
 DEFAULT_WIKI = default_wiki()
 RUNNER = "library_phase33_dispatch.py"
@@ -259,7 +259,7 @@ def render_assignment(wiki: Path, slug: str, unit: ExtractionUnit, lane: str) ->
 2. Read the two orchestrator prerequisite files before writing.
 3. Read only the source chapter ranges needed for same-slug block IDs in the source index category `{spec['focus_category']}` plus any full-chapter search explicitly required by the lane-agent profile.
 4. Write `{rel(markdown_output, wiki)}` following the lane-agent profile exactly.
-5. Also write `{rel(schema_output, wiki)}` as a real JSON object shaped for `_meta/scripts/schemas/extraction_schema.py`: `source`, `chapter`, `chapter_title`, `extracted_at`, `concepts`, `entities`, `formulas`, and `claims`.
+5. Also write `{rel(schema_output, wiki)}` as a real JSON object shaped for `domain_library/extraction_schema.py`: `source`, `chapter`, `chapter_title`, `extracted_at`, `concepts`, `entities`, `formulas`, and `claims`.
 6. Every definition/formula/claim/block reference in both outputs must cite actual same-slug block IDs from `{rel(source_index, wiki)}` and the chapter text. Do not invent quotes, equations, examples, entities, relationships, or block IDs.
 7. If the profile's requested content is not present in this unit, say that explicitly in the markdown with the closest relevant source evidence; do not fabricate replacement content.
 8. Skip all project-wide commands, gates, tests, formatters, and audits. This is a content extraction task only.
@@ -410,7 +410,7 @@ def build_prepare_payload(
         "batch_size": batch_size,
         "chapter_batch_count": len(chapter_batches),
         "chapter_task_payload_batches": chapter_batches,
-        "record_command": f"python3 _meta/scripts/{RUNNER} --slug {slug} --record --dispatch-result _meta/extractions/{slug}/dispatch-result.json",
+        "record_command": f"domain-library run library_phase33_dispatch --slug {slug} --record --dispatch-result _meta/extractions/{slug}/dispatch-result.json",
     }
 
 

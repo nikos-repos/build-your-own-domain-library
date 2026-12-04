@@ -17,12 +17,12 @@ from domain_library.paths import default_wiki
 from domain_library.common import pipeline_parser
 from typing import Any
 
-from _meta.scripts import pipeline_run_manifest
-from _meta.scripts import library_phase31_source_index as phase31
-from _meta.scripts import library_phase33_dispatch as phase33
-from _meta.scripts import wiki_integrity
-from _meta.scripts.schemas.extraction_schema import validate_extraction_file
-from _meta.scripts.extraction_units import ExtractionUnit, discover_units
+from domain_library import pipeline_run_manifest
+from domain_library import library_phase31_source_index as phase31
+from domain_library import library_phase33_dispatch as phase33
+from domain_library import wiki_integrity
+from domain_library.extraction_schema import validate_extraction_file
+from domain_library.extraction_units import ExtractionUnit, discover_units
 
 DEFAULT_WIKI = default_wiki()
 RUNNER = "library_phase34_verify.py"

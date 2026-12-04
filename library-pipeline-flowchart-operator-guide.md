@@ -1,6 +1,6 @@
 # Domain-Library Pipeline Flowchart / Operator Guide
 
-This document showcases the runnable, gate-controlled pipeline in `_meta/scripts/`.
+This document showcases the runnable, gate-controlled pipeline in `domain_library/`.
 
 Run `python3 library.py next --slug <slug>` before and after each phase. It reads the state and gate files and gives the next action.
 

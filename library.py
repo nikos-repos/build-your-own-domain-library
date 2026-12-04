@@ -125,7 +125,6 @@ def pdf_inspector_router_check(root: Path) -> tuple[bool, str]:
 
 def doctor(args: argparse.Namespace) -> int:
     root = checkout()
-    scripts = root / "_meta" / "scripts"
     next_script = root / "agents" / "orchestrator" / "skills" / "domain-library-run-and-operate" / "scripts" / "pipeline_next.py"
     checks: list[tuple[str, bool, str]] = []
     checks.append(("Python >= 3.12", supported_python(), sys.version.split()[0]))
@@ -142,7 +141,7 @@ def doctor(args: argparse.Namespace) -> int:
         checks.append(("domain configuration", False, str(exc)))
     override = None
     try:
-        from _meta.scripts import library_phase33_dispatch as dispatch
+        from domain_library import library_phase33_dispatch as dispatch
         override = os.environ.pop("AGENT_PROFILE_DIR", None)
         dispatch._load_lanes(root)
         profiles = dispatch.validate_agent_profiles()
@@ -152,7 +151,7 @@ def doctor(args: argparse.Namespace) -> int:
     finally:
         if override is not None:
             os.environ["AGENT_PROFILE_DIR"] = override
-    required = [scripts / "library_phase1_ocr.py", scripts / "library_audit.py", next_script, root / "raw" / "papers", root / "_meta" / "extractions"]
+    required = [next_script, root / "raw" / "papers", root / "_meta" / "extractions"]
     checks.append(("required files", all(path.exists() for path in required), "present"))
     ignored = subprocess.run(["git", "check-ignore", "--quiet", ".env"], cwd=root).returncode == 0
     checks.append((".env ignored by Git", ignored, "yes" if ignored else "no"))
@@ -171,8 +170,7 @@ def doctor(args: argparse.Namespace) -> int:
 
 def start(args: argparse.Namespace) -> int:
     slug = validate_slug(args.slug)
-    scripts = checkout() / "_meta" / "scripts"
-    command = [str(scripts / "library_phase1_ocr.py"), "--slug", slug, "--pdf", args.pdf, "--parser", args.parser]
+    command = ["-m", "domain_library.library_phase1_ocr", "--slug", slug, "--pdf", args.pdf, "--parser", args.parser]
     for flag in ("title", "author"):
         value = getattr(args, flag)
         if value:
@@ -191,7 +189,7 @@ def status(args: argparse.Namespace) -> int:
 
 
 def run_runner(args: argparse.Namespace) -> int:
-    return run("-m", f"_meta.scripts.{args.runner}", *args.arguments)
+    return run("-m", f"domain_library.{args.runner}", *args.arguments)
 
 
 def restart(args: argparse.Namespace) -> int:

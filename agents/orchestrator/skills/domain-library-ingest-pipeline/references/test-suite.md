@@ -16,7 +16,7 @@ Coverage areas:
 
 ```bash
 cd /path/to/build-your-own-domain-library
-python3 -m py_compile _meta/scripts/*.py
+python3 -m compileall -q domain_library
 python -m tests.library_pipeline_test_suite
 (cd _meta/pdf-inspector-router && cargo test --locked)
 ```

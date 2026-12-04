@@ -20,8 +20,8 @@ from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
-from _meta.scripts.extraction_units import ExtractionUnit, discover_units
-from _meta.scripts.verify_image_refs import verify as verify_image_refs
+from domain_library.extraction_units import ExtractionUnit, discover_units
+from domain_library.verify_image_refs import verify as verify_image_refs
 
 DEFAULT_WIKI = default_wiki()
 VISION_MARKER_RE = re.compile(r"\b(?P<marker>VISION_[A-Z0-9_]+_NEEDED)\b")
