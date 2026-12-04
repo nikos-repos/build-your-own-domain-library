@@ -26,7 +26,6 @@ import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from domain_library.paths import default_wiki
 from domain_library.common import pipeline_parser
 from typing import Any
 
@@ -35,9 +34,6 @@ from domain_library import library_phase31_source_index as phase31
 from domain_library.extraction_units import ExtractionUnit, discover_units
 
 RUNNER = "library_phase33_dispatch.py"
-
-# Lane identity comes from _meta/config/domain.json; populated below after imports.
-LANES: dict[str, dict[str, Any]] = {}
 
 ORCHESTRATOR_OUTPUTS = ("orchestrator-vision-enrichment.md", "orchestrator-source-index.md")
 
@@ -56,14 +52,6 @@ from domain_library.common import (  # shared plumbing — audit T10
     write_json,
 )
 from domain_library import common as pipeline_common
-
-
-def _load_lanes(wiki: Path) -> None:
-    LANES.clear()
-    LANES.update(pipeline_common.configured_lanes(wiki))
-
-
-_load_lanes(default_wiki())
 
 
 def write_state(wiki: Path, slug: str, status: str, current_phase: str, completed: list[str], gates: dict[str, str]) -> None:
@@ -178,17 +166,14 @@ def parse_agent_frontmatter(text: str, path: Path) -> tuple[dict[str, str], str]
     return fields, body
 
 
-def active_agent_profile_dir() -> Path:
-    override = os.environ.get("AGENT_PROFILE_DIR")
-    if override:
-        return Path(override).expanduser().resolve()
-    return (default_wiki() / "agents" / "library-workers").resolve()
+def agent_profile_dir(wiki: Path) -> Path:
+    """Lane worker profiles shipped with a library root (AGENT_PROFILE_DIR overrides at the CLI)."""
+    return wiki / "agents" / "library-workers"
 
 
-def validate_agent_profiles() -> dict[str, dict[str, str]]:
+def validate_agent_profiles(lanes: dict[str, dict[str, Any]], agent_dir: Path) -> dict[str, dict[str, str]]:
     profiles: dict[str, dict[str, str]] = {}
-    agent_dir = active_agent_profile_dir()
-    for lane, spec in LANES.items():
+    for lane, spec in lanes.items():
         path = agent_dir / spec["agent_profile"]
         if not path.exists() or path.stat().st_size == 0:
             raise FileNotFoundError(f"agent profile for {lane} missing or empty: {path}")
@@ -215,23 +200,23 @@ def lane_task_id(unit_id: str, lane: str) -> str:
     return f"{base[:26]}{digest}"[:32]
 
 
-def schema_output_for(wiki: Path, slug: str, unit: ExtractionUnit, lane: str) -> Path:
-    return schema_dir(wiki, slug) / f"{unit.unit_id}-{LANES[lane]['schema_output_suffix']}"
+def schema_output_for(wiki: Path, slug: str, unit: ExtractionUnit, spec: dict[str, Any]) -> Path:
+    return schema_dir(wiki, slug) / f"{unit.unit_id}-{spec['schema_output_suffix']}"
 
 
-def output_for(wiki: Path, slug: str, unit: ExtractionUnit, lane: str) -> Path:
-    return extraction_root(wiki, slug) / f"team-{unit.unit_id}" / LANES[lane]["output"]
+def output_for(wiki: Path, slug: str, unit: ExtractionUnit, spec: dict[str, Any]) -> Path:
+    return extraction_root(wiki, slug) / f"team-{unit.unit_id}" / spec["output"]
 
 
 def assignment_path_for(wiki: Path, slug: str, task_id: str) -> Path:
     return assignment_dir(wiki, slug) / f"{task_id}.md"
 
 
-def render_assignment(wiki: Path, slug: str, unit: ExtractionUnit, lane: str) -> str:
-    spec = LANES[lane]
+def render_assignment(wiki: Path, slug: str, unit: ExtractionUnit, spec: dict[str, Any]) -> str:
+    lane = spec["id"]
     team_dir = extraction_root(wiki, slug) / f"team-{unit.unit_id}"
-    markdown_output = output_for(wiki, slug, unit, lane)
-    schema_output = schema_output_for(wiki, slug, unit, lane)
+    markdown_output = output_for(wiki, slug, unit, spec)
+    schema_output = schema_output_for(wiki, slug, unit, spec)
     source_index = team_dir / "orchestrator-source-index.md"
     vision_log = team_dir / "orchestrator-vision-enrichment.md"
     chapter_file = Path(unit.chapter_path)
@@ -276,11 +261,11 @@ def render_assignment(wiki: Path, slug: str, unit: ExtractionUnit, lane: str) ->
 """
 
 
-def task_record(wiki: Path, slug: str, unit: ExtractionUnit, lane: str) -> dict[str, Any]:
-    spec = LANES[lane]
+def task_record(wiki: Path, slug: str, unit: ExtractionUnit, spec: dict[str, Any]) -> dict[str, Any]:
+    lane = spec["id"]
     task_id = lane_task_id(unit.unit_id, lane)
     assignment_path = assignment_path_for(wiki, slug, task_id)
-    assignment_text = render_assignment(wiki, slug, unit, lane)
+    assignment_text = render_assignment(wiki, slug, unit, spec)
     assignment_path.parent.mkdir(parents=True, exist_ok=True)
     assignment_path.write_text(assignment_text, encoding="utf-8")
     return {
@@ -301,8 +286,8 @@ def task_record(wiki: Path, slug: str, unit: ExtractionUnit, lane: str) -> dict[
         "chapter_file": rel(Path(unit.chapter_path), wiki),
         "team_dir": rel(extraction_root(wiki, slug) / f"team-{unit.unit_id}", wiki),
         "assignment_file": rel(assignment_path, wiki),
-        "markdown_output": rel(output_for(wiki, slug, unit, lane), wiki),
-        "schema_output": rel(schema_output_for(wiki, slug, unit, lane), wiki),
+        "markdown_output": rel(output_for(wiki, slug, unit, spec), wiki),
+        "schema_output": rel(schema_output_for(wiki, slug, unit, spec), wiki),
         "dependencies": [f"{slug}:{unit.unit_id}:orchestrator:vision_enrichment", f"{slug}:{unit.unit_id}:orchestrator:source_index"],
         "declared_lane_dependencies": [],
         "acceptance_criteria": spec["acceptance"],
@@ -364,6 +349,7 @@ def chapter_task_payload_batches(tasks: list[dict[str, Any]]) -> list[dict[str, 
 def build_prepare_payload(
     wiki: Path,
     slug: str,
+    lanes: dict[str, dict[str, Any]],
     units: list[ExtractionUnit],
     unit_rows: list[dict[str, Any]],
     batch_size: int,
@@ -371,18 +357,15 @@ def build_prepare_payload(
 ) -> dict[str, Any]:
     tasks: list[dict[str, Any]] = []
     for unit in units:
-        for lane in LANES:
-            task = task_record(wiki, slug, unit, lane)
-            tasks.append(task)
+        for spec in lanes.values():
+            tasks.append(task_record(wiki, slug, unit, spec))
     task_ids: dict[str, dict[str, str]] = {}
     for item in tasks:
         task_ids.setdefault(item["unit_id"], {})[item["lane"]] = item["id"]
     context = task_tool_context(wiki, slug)
     chapter_batches = chapter_task_payload_batches(tasks)
     dispatch_model = "runtime-native-subagents"
-    lanes = {}
-    for lane, spec in LANES.items():
-        lanes[lane] = {k: v for k, v in spec.items() if k != "schema_output_suffix"}
+    lane_specs = {lane: {k: v for k, v in spec.items() if k != "schema_output_suffix"} for lane, spec in lanes.items()}
     return {
         "schema_version": 1,
         "status": "READY_FOR_DISPATCH",
@@ -391,12 +374,12 @@ def build_prepare_payload(
         "generated_by": RUNNER,
         "dispatch_model": dispatch_model,
         "agent_mode": "runtime-neutral-prompt-contracts",
-        "agents": list(LANES),
+        "agents": list(lanes),
         "agent_profiles": agent_profiles,
         "unit_mode": "chapter-batches",
-        "lanes": lanes,
+        "lanes": lane_specs,
         "unit_count": len(units),
-        "lane_count": len(LANES),
+        "lane_count": len(lanes),
         "task_count": len(tasks),
         "task_ids": task_ids,
         "units": unit_rows,
@@ -409,22 +392,22 @@ def build_prepare_payload(
     }
 
 
-def fail_if_existing_outputs(wiki: Path, slug: str, units: list[ExtractionUnit], allow_existing_outputs: bool) -> None:
+def fail_if_existing_outputs(wiki: Path, slug: str, lanes: dict[str, dict[str, Any]], units: list[ExtractionUnit], allow_existing_outputs: bool) -> None:
     if allow_existing_outputs:
         return
     existing: list[str] = []
     for unit in units:
-        for lane in LANES:
-            for path in (output_for(wiki, slug, unit, lane), schema_output_for(wiki, slug, unit, lane)):
+        for spec in lanes.values():
+            for path in (output_for(wiki, slug, unit, spec), schema_output_for(wiki, slug, unit, spec)):
                 if path.exists():
                     existing.append(rel(path, wiki))
     if existing:
         raise FileExistsError(f"specialist outputs already exist; use --allow-existing-outputs only for intentional recovery: {existing[:10]}")
 
 
-def prepare(args: argparse.Namespace) -> None:
+def prepare(args: argparse.Namespace, agent_dir: Path) -> None:
     wiki = args.wiki
-    _load_lanes(wiki)
+    lanes = pipeline_common.configured_lanes(wiki)
     slug = pipeline_common.validate_slug(args.slug)
     raw_root = wiki / "raw" / "papers" / slug
     chapters_dir = raw_root / "chapters"
@@ -436,11 +419,11 @@ def prepare(args: argparse.Namespace) -> None:
         completed = [str(x) for x in state.get("completed_phases", [])]
         if not chapters_dir.exists():
             raise FileNotFoundError(f"chapters directory not found: {chapters_dir}")
-        agent_profiles = validate_agent_profiles()
+        agent_profiles = validate_agent_profiles(lanes, agent_dir)
         units = discover_current_units(chapters_dir, slug)
-        fail_if_existing_outputs(wiki, slug, units, args.allow_existing_outputs)
+        fail_if_existing_outputs(wiki, slug, lanes, units, args.allow_existing_outputs)
         unit_rows = validate_prerequisites(wiki, slug, units)
-        payload = build_prepare_payload(wiki, slug, units, unit_rows, args.batch_size, agent_profiles)
+        payload = build_prepare_payload(wiki, slug, lanes, units, unit_rows, args.batch_size, agent_profiles)
         payload["phase_3_2_gate"] = phase32_gate
         write_json(plan_path(wiki, slug), payload)
         ready_report = {k: v for k, v in payload.items() if k != "task_tool_payload"}
@@ -519,7 +502,6 @@ def optional_tokens(value: Any, field: str) -> int | None:
 
 def record(args: argparse.Namespace) -> None:
     wiki = args.wiki
-    _load_lanes(wiki)
     slug = pipeline_common.validate_slug(args.slug)
     gates: dict[str, str] = {}
     completed: list[str] = []
@@ -682,7 +664,8 @@ def main() -> None:
     if args.record:
         record(args)
     else:
-        prepare(args)
+        override = os.environ.get("AGENT_PROFILE_DIR")
+        prepare(args, Path(override).expanduser().resolve() if override else agent_profile_dir(args.wiki))
 
 
 if __name__ == "__main__":

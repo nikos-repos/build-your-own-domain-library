@@ -1233,7 +1233,7 @@ def prepare_phase33_fixture(wiki: Path, slug: str) -> Path:
     assert proc.returncode == 0, proc.stderr + proc.stdout
     proc = run([sys.executable, "-m", "domain_library.library_phase32_size_split", "--slug", slug, "--wiki", str(wiki)])
     assert proc.returncode == 0, proc.stderr + proc.stdout
-    os.environ.pop("AGENT_PROFILE_DIR", None)
+    os.environ["AGENT_PROFILE_DIR"] = str(default_wiki() / "agents" / "library-workers")
     return raw
 
 
@@ -2474,16 +2474,16 @@ def test_cost_ledger_append_and_audit_summary(tmp: Path) -> None:
 
 def test_alternate_three_lane_domain_configuration(tmp: Path) -> None:
     from domain_library import library_phase33_dispatch as phase33
+    from domain_library.common import configured_lanes
     wiki = tmp / "wiki"
     config = json.loads((default_wiki() / "_meta" / "config" / "domain.json").read_text(encoding="utf-8"))
     config["lanes"] = config["lanes"][:3]
     path = wiki / "_meta" / "config" / "domain.json"
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps(config), encoding="utf-8")
-    phase33._load_lanes(wiki)
-    assert set(phase33.LANES) == {"defs", "math", "examples"}
-    assert len(phase33.validate_agent_profiles()) == 3
-    phase33._load_lanes(default_wiki())
+    lanes = configured_lanes(wiki)
+    assert set(lanes) == {"defs", "math", "examples"}
+    assert len(phase33.validate_agent_profiles(lanes, phase33.agent_profile_dir(default_wiki()))) == 3
 
 
 def test_finalization_requires_audit_and_reaches_done(tmp: Path) -> None:

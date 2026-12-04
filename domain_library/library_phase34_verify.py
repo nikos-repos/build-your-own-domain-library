@@ -13,13 +13,11 @@ import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from domain_library.paths import default_wiki
 from domain_library.common import pipeline_parser
 from typing import Any
 
 from domain_library import pipeline_run_manifest
 from domain_library import library_phase31_source_index as phase31
-from domain_library import library_phase33_dispatch as phase33
 from domain_library import wiki_integrity
 from domain_library.extraction_schema import validate_extraction_file
 from domain_library.extraction_units import ExtractionUnit, discover_units
@@ -33,9 +31,6 @@ BLOCK_PREDICATE_WITHOUT_ANCHOR_RE = re.compile(
     re.MULTILINE,
 )
 RELATED_TO_RE = re.compile(r"^-\s+related_to::", re.MULTILINE)
-
-# Required sections come from _meta/config/domain.json lane required_sections; populated below after imports.
-LANE_SECTIONS: dict[str, list[str]] = {}
 
 
 from domain_library.common import (  # shared plumbing — audit T10
@@ -55,14 +50,6 @@ from domain_library.common import (  # shared plumbing — audit T10
     write_json,
 )
 from domain_library import common as pipeline_common
-
-
-def _load_lane_sections(wiki: Path) -> None:
-    LANE_SECTIONS.clear()
-    LANE_SECTIONS.update({lane_id: spec["required_sections"] for lane_id, spec in pipeline_common.configured_lanes(wiki).items()})
-
-
-_load_lane_sections(default_wiki())
 
 
 def write_state(wiki: Path, slug: str, status: str, current_phase: str, completed: list[str], gates: dict[str, str]) -> None:
@@ -224,7 +211,7 @@ def verify_claim_grounding(data: Any, block_texts: dict[str, str]) -> dict[str, 
     }
 
 
-def verify_markdown_output(path: Path, slug: str, lane: str, valid_blocks: set[str], vault_index: wiki_integrity.VaultIndex) -> dict[str, Any]:
+def verify_markdown_output(path: Path, slug: str, lane: str, required_sections: list[str], valid_blocks: set[str], vault_index: wiki_integrity.VaultIndex) -> dict[str, Any]:
     issues: list[str] = []
     block_ids: list[str] = []
     if not path.exists():
@@ -236,7 +223,7 @@ def verify_markdown_output(path: Path, slug: str, lane: str, valid_blocks: set[s
     else:
         text = path.read_text(encoding="utf-8", errors="replace")
     sections = markdown_sections(text)
-    missing_sections = [section for section in LANE_SECTIONS[lane] if section not in sections]
+    missing_sections = [section for section in required_sections if section not in sections]
     if missing_sections:
         issues.append(f"missing required sections: {missing_sections}")
     if lane == "math":
@@ -271,7 +258,7 @@ def verify_markdown_output(path: Path, slug: str, lane: str, valid_blocks: set[s
         "path": str(path),
         "exists": path.exists(),
         "size_bytes": size,
-        "required_sections": LANE_SECTIONS[lane],
+        "required_sections": required_sections,
         "section_count": len(sections),
         "block_id_count": len(block_ids),
         "unique_block_ids": len(set(block_ids)),
@@ -336,10 +323,10 @@ def verify_schema_output(
 
 
 
-def verify_dispatch_report(wiki: Path, slug: str, dispatch_report: dict[str, Any], units: list[ExtractionUnit]) -> tuple[dict[tuple[str, str], dict[str, Any]], list[str]]:
+def verify_dispatch_report(wiki: Path, slug: str, dispatch_report: dict[str, Any], units: list[ExtractionUnit], lanes: dict[str, dict[str, Any]]) -> tuple[dict[tuple[str, str], dict[str, Any]], list[str]]:
     lookup = dispatch_lookup(dispatch_report)
     failures: list[str] = []
-    expected = {(unit.unit_id, lane) for unit in units for lane in phase33.LANES}
+    expected = {(unit.unit_id, lane) for unit in units for lane in lanes}
     actual = set(lookup)
     missing = sorted(expected - actual)
     extra = sorted(actual - expected)
@@ -387,13 +374,13 @@ def remove_stale_validation_marker(wiki: Path, slug: str) -> None:
         marker.unlink()
 
 
-def run_verification(wiki: Path, slug: str) -> tuple[dict[str, Any], dict[str, Any], Path, Path, list[str]]:
+def run_verification(wiki: Path, slug: str, lanes: dict[str, dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any], Path, Path, list[str]]:
     _state, _phase33_gate, dispatch_report, dispatch_report_file = preflight_phase33(wiki, slug)
     chapters_dir = wiki / "raw" / "papers" / slug / "chapters"
     if not chapters_dir.exists():
         raise FileNotFoundError(f"chapters directory not found: {chapters_dir}")
     units = discover_current_units(chapters_dir, slug)
-    lookup, dispatch_failures = verify_dispatch_report(wiki, slug, dispatch_report, units)
+    lookup, dispatch_failures = verify_dispatch_report(wiki, slug, dispatch_report, units, lanes)
     block_texts_by_unit = {unit.unit_id: source_block_texts_for_unit(wiki, slug, unit) for unit in units}
     valid_blocks_by_unit = {unit_id: set(block_texts) for unit_id, block_texts in block_texts_by_unit.items()}
     vault_index = wiki_integrity.build_vault_index(wiki)
@@ -402,13 +389,13 @@ def run_verification(wiki: Path, slug: str) -> tuple[dict[str, Any], dict[str, A
     failures: list[str] = list(dispatch_failures)
 
     for unit in units:
-        for lane in phase33.LANES:
+        for lane, spec in lanes.items():
             row = lookup.get((unit.unit_id, lane), {})
-            markdown_path = resolve_path(row.get("markdown_output") or f"_meta/extractions/{slug}/team-{unit.unit_id}/{phase33.LANES[lane]['output']}", wiki)
+            markdown_path = resolve_path(row.get("markdown_output") or f"_meta/extractions/{slug}/team-{unit.unit_id}/{spec['output']}", wiki)
             schema_path = resolve_path(row.get("schema_output") or f"_meta/extractions/{slug}/schema/{unit.unit_id}-{lane}.json", wiki)
             expected_schema_paths.add(schema_path.resolve())
             valid_blocks = valid_blocks_by_unit[unit.unit_id]
-            markdown = verify_markdown_output(markdown_path, slug, lane, valid_blocks, vault_index)
+            markdown = verify_markdown_output(markdown_path, slug, lane, spec["required_sections"], valid_blocks, vault_index)
             schema = verify_schema_output(schema_path, slug, unit, lane, valid_blocks, block_texts_by_unit[unit.unit_id])
             grounding = schema.get("claim_grounding", {})
             extracted = int(grounding.get("extracted_count", 0))
@@ -483,7 +470,7 @@ def run_verification(wiki: Path, slug: str) -> tuple[dict[str, Any], dict[str, A
         "checked": len(results),
         "failed": sum(1 for row in results if row["issues"]),
         "unit_count": len(units),
-        "lane_count": len(phase33.LANES),
+        "lane_count": len(lanes),
         "schema_validation_report": rel(schema_report_path(wiki, slug), wiki),
         "claim_grounding": {
             "claim_count": sum(int(row["schema"].get("claim_grounding", {}).get("claim_count", 0)) for row in results),
@@ -505,8 +492,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     wiki = args.wiki
-    _load_lane_sections(wiki)
-    phase33._load_lanes(wiki)
+    lanes = pipeline_common.configured_lanes(wiki)
     slug = pipeline_common.validate_slug(args.slug)
     gates: dict[str, str] = {}
     completed: list[str] = []
@@ -514,12 +500,13 @@ def main() -> None:
         state = load_state(wiki, slug)
         gates.update({str(k): str(v) for k, v in state.get("gates", {}).items()})
         completed = [str(x) for x in state.get("completed_phases", [])]
-        verification, schema_report, chapters_dir, dispatch_report_file, failures = run_verification(wiki, slug)
+        verification, schema_report, chapters_dir, dispatch_report_file, failures = run_verification(wiki, slug, lanes)
         write_json(verification_path(wiki, slug), verification)
         write_json(schema_report_path(wiki, slug), schema_report)
         manifest = pipeline_run_manifest.build_manifest(
             slug=slug,
             wiki=wiki,
+            lanes=lanes,
             chapters_dir=chapters_dir,
             create_report=dispatch_report_file,
             verify_report=verification_path(wiki, slug),

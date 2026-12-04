@@ -26,7 +26,6 @@ from domain_library.extraction_units import ExtractionUnit, discover_units
 RUNNER = "library_phase35_presentations.py"
 CITED_BLOCK_RE = re.compile(r"\^([a-z0-9-]+-ch\d+-\d+)")
 EMBED_RE = re.compile(r"!\[\[[^\]]+#\^([a-z0-9-]+-ch\d+-\d+)[^\]]*\]\]")
-REQUIRED_SECTIONS = [header for header, _lanes in assembler.ASSEMBLY_ORDER]
 MIN_PRESENTATION_EMBEDS = 2
 MIN_AUTHOR_QUOTE_LINES = 2
 L009_CATEGORY_SECTIONS = {
@@ -138,7 +137,7 @@ def count_author_quote_lines(author_words: str) -> int:
     return sum(1 for line in author_words.splitlines() if line.strip().startswith(">") and "![[" not in line and len(line.strip()) >= 20)
 
 
-def validate_presentation(path: Path, wiki: Path, slug: str, unit: ExtractionUnit, valid_blocks: set[str], vault_index: wiki_integrity.VaultIndex) -> dict[str, Any]:
+def validate_presentation(path: Path, wiki: Path, slug: str, unit: ExtractionUnit, required_sections: list[str], valid_blocks: set[str], vault_index: wiki_integrity.VaultIndex) -> dict[str, Any]:
     issues: list[str] = []
     if not path.exists():
         return {"unit_id": unit.unit_id, "presentation": rel(path, wiki), "exists": False, "issues": ["missing presentation output"]}
@@ -156,18 +155,18 @@ def validate_presentation(path: Path, wiki: Path, slug: str, unit: ExtractionUni
     duplicates = sorted(header for header, count in Counter(headers).items() if count > 1)
     if duplicates:
         issues.append(f"duplicate section headers: {duplicates}")
-    missing_sections = [section for section in REQUIRED_SECTIONS if section not in headers]
+    missing_sections = [section for section in required_sections if section not in headers]
     if missing_sections:
         issues.append(f"missing required presentation sections: {missing_sections}")
-    extra_sections = sorted(set(headers) - set(REQUIRED_SECTIONS))
+    extra_sections = sorted(set(headers) - set(required_sections))
     if extra_sections:
         issues.append(f"unexpected presentation sections: {extra_sections}")
 
     sections = assembler.extract_sections(text)
-    empty_sections = [section for section in REQUIRED_SECTIONS if not sections.get(section, "").strip()]
+    empty_sections = [section for section in required_sections if not sections.get(section, "").strip()]
     if empty_sections:
         issues.append(f"empty required presentation sections: {empty_sections}")
-    section_missing_blocks = [section for section in REQUIRED_SECTIONS if section in sections and not CITED_BLOCK_RE.findall(sections[section])]
+    section_missing_blocks = [section for section in required_sections if section in sections and not CITED_BLOCK_RE.findall(sections[section])]
     if section_missing_blocks:
         issues.append(f"sections missing block citations: {section_missing_blocks}")
 
@@ -424,7 +423,9 @@ def run_presentations(wiki: Path, slug: str) -> tuple[dict[str, Any], list[str]]
     if not chapters_dir.exists():
         raise FileNotFoundError(f"chapters directory not found: {chapters_dir}")
     units = discover_current_units(chapters_dir, slug)
-    expected_checked = len(units) * len(assembler.LANE_FILES)
+    lanes = pipeline_common.configured_lanes(wiki)
+    required_sections = [section for spec in lanes.values() for section in spec["required_sections"]]
+    expected_checked = len(units) * len(lanes)
     if int(verification.get("checked", 0)) != expected_checked:
         raise RuntimeError(f"Phase 3.4 checked {verification.get('checked')} outputs; expected {expected_checked}")
 
@@ -436,8 +437,8 @@ def run_presentations(wiki: Path, slug: str) -> tuple[dict[str, Any], list[str]]
         if not team_dir.exists():
             raise FileNotFoundError(f"team directory not found: {team_dir}")
         chapter_ref = wiki_integrity.vault_ref(Path(unit.chapter_path), wiki)
-        output = assembler.assemble(team_dir, slug, unit.unit_id, chapter_ref)
-        row = validate_presentation(output, wiki, slug, unit, source_blocks_for_unit(wiki, slug, unit), vault_index)
+        output = assembler.assemble(team_dir, slug, unit.unit_id, chapter_ref, lanes)
+        row = validate_presentation(output, wiki, slug, unit, required_sections, source_blocks_for_unit(wiki, slug, unit), vault_index)
         rows.append(row)
         failures.extend(f"{unit.unit_id}: {issue}" for issue in row["issues"])
 
@@ -455,7 +456,7 @@ def run_presentations(wiki: Path, slug: str) -> tuple[dict[str, Any], list[str]]
         "unit_count": len(units),
         "checked": len(rows),
         "failed": sum(1 for row in rows if row["issues"]),
-        "required_sections": REQUIRED_SECTIONS,
+        "required_sections": required_sections,
         "min_block_embeds": MIN_PRESENTATION_EMBEDS,
         "min_author_quote_lines": MIN_AUTHOR_QUOTE_LINES,
         "presentations": rows,

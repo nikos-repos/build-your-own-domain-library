@@ -12,15 +12,12 @@ import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from domain_library.paths import default_wiki
 from domain_library.common import pipeline_parser
 from typing import Any
 
 from domain_library.extraction_units import discover_units
 from domain_library.common import configured_lanes, load_domain_config, write_json
 
-# Lane identity comes from _meta/config/domain.json.
-LANES = configured_lanes(default_wiki())
 
 ORCHESTRATOR_OUTPUTS = {
     "source_index": "orchestrator-source-index.md",
@@ -82,7 +79,8 @@ def dispatch_task_lookup(report: dict[str, Any]) -> dict[tuple[str, str], dict[s
     return out
 
 
-def build_manifest(slug: str, wiki: Path, chapters_dir: Path, create_report: Path | None, verify_report: Path | None) -> dict[str, Any]:
+def build_manifest(slug: str, wiki: Path, lanes: dict[str, dict[str, Any]], chapters_dir: Path, create_report: Path | None, verify_report: Path | None) -> dict[str, Any]:
+    """Describe a run against `lanes`, the operated wiki's `configured_lanes`."""
     units = discover_units(chapters_dir, slug)
     create = load_json_maybe_embedded(create_report)
     verify = load_json_maybe_embedded(verify_report)
@@ -100,7 +98,7 @@ def build_manifest(slug: str, wiki: Path, chapters_dir: Path, create_report: Pat
         "dispatch_model": dispatch_model,
         "tenant": load_domain_config(wiki)["tenant"],
         "unit_mode": unit_mode,
-        "lanes": {lane: {"profile": spec["profile"], "output": spec["output"], "deps": spec["deps"]} for lane, spec in LANES.items()},
+        "lanes": {lane: {"profile": spec["profile"], "output": spec["output"], "deps": spec["deps"]} for lane, spec in lanes.items()},
         "discipline_summary": {},
         "units": [],
         "tasks": [],
@@ -149,7 +147,7 @@ def build_manifest(slug: str, wiki: Path, chapters_dir: Path, create_report: Pat
                     "verification": vlookup.get((unit.unit_id, "orchestrator"), {}),
                 })
         unit_task_ids: dict[str, str] = task_ids.get(unit.unit_id, {})
-        for lane_index, (lane, spec) in enumerate(LANES.items(), start=1):
+        for lane_index, (lane, spec) in enumerate(lanes.items(), start=1):
             dispatch_row = dispatch_lookup.get((unit.unit_id, lane), {})
             tid = dispatch_row.get("runtime_task_id") or dispatch_row.get("job_id") or unit_task_ids.get(lane)
             actual_task_ids += 1 if tid else 0
@@ -189,10 +187,10 @@ def build_manifest(slug: str, wiki: Path, chapters_dir: Path, create_report: Pat
             })
         prior_unit_tail = unit_task_ids.get("context") or prior_unit_tail
 
-    expected_pairs = len(units) * len(LANES)
+    expected_pairs = len(units) * len(lanes)
     manifest["discipline_summary"] = {
         "units": len(units),
-        "named_lanes": list(LANES),
+        "named_lanes": list(lanes),
         "expected_specialist_outputs": expected_pairs,
         "actual_specialist_dispatch_ids": actual_task_ids,
         "unique_unit_lane_pairs": len(lane_unit_pairs),
@@ -219,6 +217,7 @@ def main() -> None:
     manifest = build_manifest(
         slug=args.slug,
         wiki=wiki,
+        lanes=configured_lanes(wiki),
         chapters_dir=Path(args.chapters_dir),
         create_report=Path(args.specialist_dispatch_report) if args.specialist_dispatch_report else None,
         verify_report=Path(args.specialist_verification) if args.specialist_verification else None,

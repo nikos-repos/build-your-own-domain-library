@@ -12,7 +12,8 @@ import sys
 from pathlib import Path
 
 from domain_library.paths import default_wiki
-from domain_library.common import gate_path, load_domain_config, load_state, read_json, validate_slug, write_gate, write_state
+from domain_library.common import configured_lanes, gate_path, load_domain_config, load_state, read_json, validate_slug, write_gate, write_state
+from domain_library.library_phase33_dispatch import agent_profile_dir, validate_agent_profiles
 
 PHASE_ORDER = ("1", "1.5", "2.1", "2.2", "2.3", "2.4", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "4", "5", "post")
 
@@ -139,18 +140,11 @@ def doctor(args: argparse.Namespace) -> int:
         checks.append(("domain configuration", bool(config["lanes"]), f"{len(config['lanes'])} lane(s)"))
     except Exception as exc:
         checks.append(("domain configuration", False, str(exc)))
-    override = None
     try:
-        from domain_library import library_phase33_dispatch as dispatch
-        override = os.environ.pop("AGENT_PROFILE_DIR", None)
-        dispatch._load_lanes(root)
-        profiles = dispatch.validate_agent_profiles()
+        profiles = validate_agent_profiles(configured_lanes(root), agent_profile_dir(root))
         checks.append(("agent profiles", True, f"{len(profiles)} valid"))
     except Exception as exc:
         checks.append(("agent profiles", False, str(exc)))
-    finally:
-        if override is not None:
-            os.environ["AGENT_PROFILE_DIR"] = override
     required = [root / "raw" / "papers", root / "_meta" / "extractions"]
     checks.append(("required files", all(path.exists() for path in required), "present"))
     ignored = subprocess.run(["git", "check-ignore", "--quiet", ".env"], cwd=root).returncode == 0

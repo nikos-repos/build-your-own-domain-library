@@ -12,7 +12,6 @@ import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from domain_library.paths import default_wiki
 from domain_library.common import pipeline_parser
 from typing import Any
 
@@ -23,8 +22,6 @@ from domain_library import scoring_layer
 
 RUNNER = "library_phase4_merge_score.py"
 
-# Lane order comes from _meta/config/domain.json lane order; populated below after imports.
-LANE_ORDER: list[str] = []
 EXTRACTION_SKIP_NAMES = {
     "master-scored.json",
     "master-top.json",
@@ -59,13 +56,6 @@ from domain_library.common import (  # shared plumbing — audit T10
     verification_path,
 )
 from domain_library import common as pipeline_common
-
-
-def _load_lane_order(wiki: Path) -> None:
-    LANE_ORDER[:] = list(pipeline_common.configured_lanes(wiki))
-
-
-_load_lane_order(default_wiki())
 
 
 def write_state(wiki: Path, slug: str, status: str, current_phase: str, completed: list[str], gates: dict[str, str]) -> None:
@@ -188,28 +178,21 @@ def clean_concepts_from_data(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
     raise RuntimeError("clean concept file has invalid concepts shape")
 
 
-def lane_sort_key(lane: str) -> tuple[int, str]:
-    try:
-        return (LANE_ORDER.index(lane), lane)
-    except ValueError:
-        return (len(LANE_ORDER), lane)
-
-
-def lane_from_schema_file(path: Path) -> str:
+def lane_from_schema_file(path: Path, lane_order: list[str]) -> str:
     stem = path.stem
-    for lane in LANE_ORDER:
+    for lane in lane_order:
         if stem.endswith(f"-{lane}"):
             return lane
     return stem.rsplit("-", 1)[-1]
 
 
-def concept_source_map(sdir: Path) -> dict[str, list[dict[str, Any]]]:
+def concept_source_map(sdir: Path, lane_order: list[str]) -> dict[str, list[dict[str, Any]]]:
     sources: dict[str, list[dict[str, Any]]] = {}
     for json_file in sorted(sdir.glob("*.json")):
         if json_file.name.startswith("_") or json_file.name in EXTRACTION_SKIP_NAMES or json_file.name.endswith("-report.json"):
             continue
         data = read_json(json_file)
-        lane = lane_from_schema_file(json_file)
+        lane = lane_from_schema_file(json_file, lane_order)
         chapter = data.get("chapter")
         chapter_title = str(data.get("chapter_title", ""))
         for concept in data.get("concepts", []):
@@ -248,7 +231,7 @@ def source_index_blocks(wiki: Path, slug: str) -> dict[str, dict[str, Any]]:
     return blocks
 
 
-def claims_needing_human_eyes(sdir: Path, verification: dict[str, Any]) -> list[dict[str, Any]]:
+def claims_needing_human_eyes(sdir: Path, verification: dict[str, Any], lane_order: list[str]) -> list[dict[str, Any]]:
     effective_by_file = {
         Path(str(result.get("schema_output"))).name: {
             int(claim["claim_index"]): claim
@@ -276,7 +259,7 @@ def claims_needing_human_eyes(sdir: Path, verification: dict[str, Any]) -> list[
                 continue
             rows.append(
                 {
-                    "lane": lane_from_schema_file(path),
+                    "lane": lane_from_schema_file(path, lane_order),
                     "file": path.name,
                     "claim_index": index,
                     "text": str(claim.get("text", "")),
@@ -344,8 +327,9 @@ def build_rationale_packet(
     min_score: int,
     top_n: int | None,
     ambiguous_claims: list[dict[str, Any]],
+    lane_order: list[str],
 ) -> dict[str, Any]:
-    source_map = concept_source_map(sdir)
+    source_map = concept_source_map(sdir, lane_order)
     index_blocks = source_index_blocks(wiki, slug)
     clean_slugs = set(clean_concepts)
     removed_slugs = set(removed)
@@ -354,7 +338,10 @@ def build_rationale_packet(
         concept_slug = str(concept.get("slug"))
         aliases = [str(item) for item in concept.get("merged_slugs", [concept_slug])]
         source_rows = [row for alias in aliases for row in source_map.get(alias, [])]
-        supporting_lanes = sorted({str(row["lane"]) for row in source_rows}, key=lane_sort_key)
+        supporting_lanes = sorted(
+            {str(row["lane"]) for row in source_rows},
+            key=lambda lane: (lane_order.index(lane) if lane in lane_order else len(lane_order), lane),
+        )
         block_ids = [str(block_id) for block_id in concept.get("block_ids", []) if block_id]
         candidate_status = "included" if concept_slug in clean_slugs else "excluded"
         if concept_slug in clean_slugs:
@@ -519,7 +506,7 @@ def render_candidates_markdown(slug: str, clean_concepts: dict[str, dict[str, An
 
 def prepare(args: argparse.Namespace) -> None:
     wiki = args.wiki
-    _load_lane_order(wiki)
+    lane_order = list(pipeline_common.configured_lanes(wiki))
     slug = pipeline_common.validate_slug(args.slug)
     gates: dict[str, str] = {}
     completed: list[str] = []
@@ -539,7 +526,7 @@ def prepare(args: argparse.Namespace) -> None:
         validate_extraction_sources(extractions, slug)
         merged = scoring_layer.merge_concepts(extractions)
         scored = scoring_layer.score_all(merged)
-        ambiguous_claims = claims_needing_human_eyes(sdir, read_json(verification_path(wiki, slug)))
+        ambiguous_claims = claims_needing_human_eyes(sdir, read_json(verification_path(wiki, slug)), lane_order)
         downweight_ambiguous_claims(scored, ambiguous_claims)
         scored.sort(key=lambda concept: (-int(concept.get("score", 0)), str(concept.get("slug", ""))))
         if not scored:
@@ -586,6 +573,7 @@ def prepare(args: argparse.Namespace) -> None:
             args.min_score,
             args.top_n,
             ambiguous_claims,
+            lane_order,
         )
         write_json(rationale_json_path(wiki, slug), rationale_packet)
         rationale_md_path(wiki, slug).write_text(render_rationale_markdown(rationale_packet), encoding="utf-8")
@@ -722,7 +710,6 @@ def selection_slugs(selection: dict[str, Any]) -> list[str]:
 
 def confirm(args: argparse.Namespace) -> None:
     wiki = args.wiki
-    _load_lane_order(wiki)
     slug = pipeline_common.validate_slug(args.slug)
     gates: dict[str, str] = {}
     completed: list[str] = []
