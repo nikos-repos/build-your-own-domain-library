@@ -125,7 +125,6 @@ def pdf_inspector_router_check(root: Path) -> tuple[bool, str]:
 
 def doctor(args: argparse.Namespace) -> int:
     root = checkout()
-    next_script = root / "agents" / "orchestrator" / "skills" / "domain-library-run-and-operate" / "scripts" / "pipeline_next.py"
     checks: list[tuple[str, bool, str]] = []
     checks.append(("Python >= 3.12", supported_python(), sys.version.split()[0]))
     for module in ("mdformat", "mdformat_frontmatter", "pydantic", "requests", "pypdf", "yaml"):
@@ -151,7 +150,7 @@ def doctor(args: argparse.Namespace) -> int:
     finally:
         if override is not None:
             os.environ["AGENT_PROFILE_DIR"] = override
-    required = [next_script, root / "raw" / "papers", root / "_meta" / "extractions"]
+    required = [root / "raw" / "papers", root / "_meta" / "extractions"]
     checks.append(("required files", all(path.exists() for path in required), "present"))
     ignored = subprocess.run(["git", "check-ignore", "--quiet", ".env"], cwd=root).returncode == 0
     checks.append((".env ignored by Git", ignored, "yes" if ignored else "no"))

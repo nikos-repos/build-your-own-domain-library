@@ -2238,8 +2238,7 @@ def write_runner_state(wiki: Path, slug: str, *, status: str = "READY_FOR_2.3", 
 
 
 def run_pipeline_next(wiki: Path, slug: str) -> subprocess.CompletedProcess:
-    script = default_wiki() / "agents" / "orchestrator" / "skills" / "domain-library-run-and-operate" / "scripts" / "pipeline_next.py"
-    return run([sys.executable, str(script), "--wiki", str(wiki), "--slug", slug])
+    return run([sys.executable, "-m", "domain_library.next", "--wiki", str(wiki), "--slug", slug])
 
 
 def test_pipeline_next_accepts_real_gate_paths(tmp: Path) -> None:

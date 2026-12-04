@@ -11,9 +11,8 @@ JSONs and prints the single canonical next action, or a DRIFT report when the
 recorded state and the on-disk gates disagree.
 
 Usage (from the wiki/library root):
-    python3 agents/orchestrator/skills/domain-library-run-and-operate/scripts/pipeline_next.py --slug <slug>
-    python3 agents/orchestrator/skills/domain-library-run-and-operate/scripts/pipeline_next.py --all
-    python3 agents/orchestrator/skills/domain-library-run-and-operate/scripts/pipeline_next.py --slug <slug> --json
+    domain-library next --slug <slug>
+    domain-library status [--slug <slug>]   # JSON; every slug when --slug is omitted
 
 Exit codes: 0 = clear next step; 2 = drift/blocked (fix before proceeding);
 1 = usage error. Fail closed: an unknown status is DRIFT, not a guess.
