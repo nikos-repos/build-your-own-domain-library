@@ -378,11 +378,8 @@ def render_page(source_slug: str, tenant: str, concept: dict[str, Any], relevant
     return "\n".join(parts).rstrip() + "\n"
 
 
-def validate_page(path: Path, wiki: Path, tenant: str, source_slug: str, concept_slug: str, presentation_block_ids: set[str], chapter_block_ids: Collection[str], vault_index: wiki_integrity.VaultIndex) -> dict[str, Any]:
+def validate_page(text: str, path: Path, wiki: Path, tenant: str, source_slug: str, concept_slug: str, presentation_block_ids: set[str], chapter_block_ids: Collection[str], vault_index: wiki_integrity.VaultIndex) -> dict[str, Any]:
     issues: list[str] = []
-    if not path.exists():
-        return {"concept_slug": concept_slug, "path": rel(path, wiki), "exists": False, "issues": ["missing page"]}
-    text = path.read_text(encoding="utf-8", errors="replace")
     try:
         frontmatter = wiki_integrity.parse_frontmatter(text)
     except ValueError as exc:
@@ -419,8 +416,6 @@ def validate_page(path: Path, wiki: Path, tenant: str, source_slug: str, concept
     return {
         "concept_slug": concept_slug,
         "path": rel(path, wiki),
-        "exists": True,
-        "size_bytes": path.stat().st_size,
         "line_count": line_count,
         "block_embed_count": embed_count,
         "quote_count": quote_count,
@@ -429,12 +424,18 @@ def validate_page(path: Path, wiki: Path, tenant: str, source_slug: str, concept
     }
 
 
-def append_log(wiki: Path, source_slug: str, page_paths: list[Path]) -> None:
+def append_log(wiki: Path, source_slug: str, page_paths: Collection[Path]) -> None:
     pages = ", ".join(f"`{path.stem}`" for path in sorted(page_paths, key=lambda p: p.stem))
     pipeline_common.append_log(wiki, "create", f"{len(page_paths)} concept page(s) for `{source_slug}`: {pages}", RUNNER)
 
 
 def build_pages(wiki: Path, source_slug: str, force: bool) -> tuple[dict[str, Any], list[str]]:
+    """Validate every rendered page before publishing any of the batch.
+
+    @cc [label:product] phase5-validated-publication
+    Validation failure does not change pages or the index, or log page
+    creation. --force still requires the whole replacement batch to pass.
+    """
     _state, phase4_gate, confirmed = preflight_phase4(wiki, source_slug)
     presentation_report = require_phase35_presentations(wiki, source_slug)
     presentations = load_presentations(wiki, source_slug, presentation_report)
@@ -451,10 +452,9 @@ def build_pages(wiki: Path, source_slug: str, force: bool) -> tuple[dict[str, An
     if not isinstance(concepts, dict) or not concepts:
         raise RuntimeError("master-confirmed.json has no concepts object")
     out_dir = concepts_dir(wiki)
-    out_dir.mkdir(parents=True, exist_ok=True)
     page_rows: list[dict[str, Any]] = []
     failures: list[str] = []
-    written: list[Path] = []
+    pending: dict[Path, bytes] = {}
 
     for concept_slug, concept in concepts.items():
         if not isinstance(concept, dict):
@@ -482,20 +482,33 @@ def build_pages(wiki: Path, source_slug: str, force: bool) -> tuple[dict[str, An
             failures.append(f"{concept_slug}: no relevant team presentations found")
             continue
         page_path = out_dir / f"{concept_slug}.md"
-        if page_path.exists() and not force:
+        exists = page_path.exists() or page_path.is_symlink()
+        if exists and not force:
             failures.append(f"{concept_slug}: page already exists; rerun with --force only for intentional overwrite")
             continue
         page_text = wiki_integrity.format_page(render_page(source_slug, tenant, concept, relevant, evidence_blocks, refs))
-        page_path.write_text(page_text, encoding="utf-8")
-        validation = validate_page(page_path, wiki, tenant, source_slug, concept_slug, presentation_block_ids, chapter_block_ids, vault_index)
+        payload = page_text.encode("utf-8")
+        validation = validate_page(page_text, page_path, wiki, tenant, source_slug, concept_slug, presentation_block_ids, chapter_block_ids, vault_index)
         if validation["issues"]:
             failures.extend(f"{concept_slug}: {issue}" for issue in validation["issues"])
-        page_rows.append({**validation, "source_presentations": [rel(p.path, wiki) for p in relevant], "evidence_blocks": evidence_blocks})
-        written.append(page_path)
+        page_rows.append({
+            **validation,
+            "exists": exists,
+            "size_bytes": len(payload),
+            "source_presentations": [rel(p.path, wiki) for p in relevant],
+            "evidence_blocks": evidence_blocks,
+        })
+        pending[page_path] = payload
 
-    if written:
+    if not failures and pending:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for path, payload in pending.items():
+            with path.open("wb" if force else "xb") as handle:
+                handle.write(payload)
+        for row in page_rows:
+            row["exists"] = True
         rebuild_index.write_index(wiki)
-        append_log(wiki, source_slug, written)
+        append_log(wiki, source_slug, pending.keys())
 
     report = {
         "schema_version": 1,
@@ -505,7 +518,7 @@ def build_pages(wiki: Path, source_slug: str, force: bool) -> tuple[dict[str, An
         "generated_by": RUNNER,
         "phase_4_gate": phase4_gate,
         "confirmed_concepts": len(concepts),
-        "pages_written": len(written),
+        "pages_written": len(pending) if not failures else 0,
         "concepts_dir": rel(out_dir, wiki),
         "min_lines": wiki_integrity.MIN_CONCEPT_LINES,
         "min_block_embeds": wiki_integrity.MIN_BLOCK_EMBEDS,
