@@ -12,7 +12,6 @@ from domain_library.paths import default_wiki
 from domain_library.common import pipeline_parser
 from typing import Any
 
-SCRIPT_DIR = Path(__file__).resolve().parent
 
 from domain_library.block_annotator import annotate_directory, chapter_number_from_name, is_bare_fallback_chunk
 from domain_library.extraction_units import discover_units
@@ -41,7 +40,6 @@ RUNNER = "library_phase23_blocks.py"
 
 def write_state(wiki: Path, slug: str, status: str, current_phase: str, completed: list[str], gates: dict[str, str]) -> None:
     pipeline_common.write_state(wiki, slug, status, current_phase, completed, gates, runner=RUNNER)
-
 
 
 def preflight_phase22(wiki: Path, slug: str) -> tuple[dict[str, Any], dict[str, Any]]:

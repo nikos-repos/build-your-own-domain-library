@@ -30,7 +30,6 @@ from domain_library.paths import default_wiki
 from domain_library.common import pipeline_parser
 from typing import Any
 
-SCRIPT_DIR = Path(__file__).resolve().parent
 
 from domain_library import library_phase31_source_index as phase31
 from domain_library.extraction_units import ExtractionUnit, discover_units
@@ -70,7 +69,6 @@ _load_lanes(DEFAULT_WIKI)
 
 def write_state(wiki: Path, slug: str, status: str, current_phase: str, completed: list[str], gates: dict[str, str]) -> None:
     pipeline_common.write_state(wiki, slug, status, current_phase, completed, gates, runner=RUNNER)
-
 
 
 def report_path(wiki: Path, slug: str) -> Path:
@@ -362,8 +360,6 @@ def chapter_task_payload_batches(tasks: list[dict[str, Any]]) -> list[dict[str, 
             }
         )
     return batches
-
-
 
 
 def build_prepare_payload(

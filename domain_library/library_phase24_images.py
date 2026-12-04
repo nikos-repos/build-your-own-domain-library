@@ -11,7 +11,6 @@ from domain_library.paths import default_wiki
 from domain_library.common import pipeline_parser
 from typing import Any
 
-SCRIPT_DIR = Path(__file__).resolve().parent
 
 from domain_library.image_chapter_mapper import map_chapter_images
 from domain_library.resolve_ocr_output import resolve as resolve_ocr
@@ -39,7 +38,6 @@ RUNNER = "library_phase24_images.py"
 
 def write_state(wiki: Path, slug: str, status: str, current_phase: str, completed: list[str], gates: dict[str, str]) -> None:
     pipeline_common.write_state(wiki, slug, status, current_phase, completed, gates, runner=RUNNER)
-
 
 
 def preflight_phase23(wiki: Path, slug: str) -> tuple[dict[str, Any], dict[str, Any]]:

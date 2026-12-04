@@ -19,7 +19,6 @@ from typing import Any
 from domain_library.extraction_units import discover_units
 from domain_library.common import configured_lanes, load_domain_config, write_json
 
-SCRIPT_DIR = Path(__file__).resolve().parent
 DEFAULT_WIKI = default_wiki()
 
 # Lane identity comes from _meta/config/domain.json.

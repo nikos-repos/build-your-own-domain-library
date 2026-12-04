@@ -18,7 +18,6 @@ from domain_library.paths import default_wiki
 from domain_library.common import pipeline_parser
 from typing import Any
 
-SCRIPT_DIR = Path(__file__).resolve().parent
 
 from domain_library.extraction_units import ExtractionUnit, discover_units
 from domain_library.verify_image_refs import verify as verify_image_refs
@@ -51,7 +50,6 @@ RUNNER = "library_phase30_vision.py"
 
 def write_state(wiki: Path, slug: str, status: str, current_phase: str, completed: list[str], gates: dict[str, str]) -> None:
     pipeline_common.write_state(wiki, slug, status, current_phase, completed, gates, runner=RUNNER)
-
 
 
 def preflight_phase24(wiki: Path, slug: str) -> tuple[dict[str, Any], dict[str, Any]]:

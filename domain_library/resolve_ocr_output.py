@@ -24,7 +24,6 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 DEPRECATED_NAMES = {"book_content_list.json", "middle.json", "layout.json"}
-SCRIPT_DIR = Path(__file__).resolve().parent
 DEFAULT_WIKI = Path(os.environ.get("WIKI_PATH", default_wiki()))
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 IMAGE_URL_RE = re.compile(r"https?://[^\s\"'<>)]*", re.IGNORECASE)
@@ -129,9 +128,6 @@ def _output_engine(path: Path) -> str:
             if isinstance(engine, str) and engine.strip():
                 return engine
     return "glm-ocr-api"
-
-
-
 
 
 def _score_json(path: Path, slug: str) -> int:

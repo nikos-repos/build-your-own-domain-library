@@ -26,7 +26,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Dict, Any, Tuple
 
-SCRIPT_DIR = Path(__file__).resolve().parent
 
 from domain_library import scoring_layer
 from domain_library import source_grounding_quality

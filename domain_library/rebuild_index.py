@@ -18,7 +18,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from domain_library.paths import default_wiki
 
-SCRIPT_DIR = Path(__file__).resolve().parent
 
 from domain_library import common as pipeline_common
 
