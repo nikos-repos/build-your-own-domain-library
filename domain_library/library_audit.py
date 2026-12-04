@@ -31,7 +31,8 @@ from domain_library import scoring_layer
 from domain_library import source_grounding_quality
 from domain_library import wiki_integrity
 from domain_library.chapter_format import discover_units, iter_block_definitions
-from domain_library.common import extraction_root, load_state, rel, validate_slug, write_gate, write_json, write_state
+from domain_library.common import extraction_root, rel, validate_slug, write_json
+from domain_library.phases import PhaseRun, run_phase
 
 
 class AuditCheck:
@@ -886,18 +887,19 @@ def cost_summary(wiki: Path, slug: str) -> dict[str, Any]:
 
 
 def finalize_state(wiki: Path, slug: str, audit_pass: bool, grounding_pass: bool, report: Path) -> bool:
+    """Move the slug to DONE when the audit and grounding QA both pass.
+
+    A failed audit changes no gate or state (the report says why). A slug the post
+    phase does not admit is refused with exit 2, also without recording a failure.
+    """
     if not audit_pass or not grounding_pass:
         return False
-    state = load_state(wiki, slug)
-    if state.get("status") != "READY_FOR_POST":
-        raise RuntimeError(f"cannot finalize state {state.get('status')!r}; expected READY_FOR_POST")
-    gates = {str(k): str(v) for k, v in state.get("gates", {}).items()}
-    gate = write_gate(wiki, slug, "post", "PASS", {"audit_report": rel(report, wiki), "grounding_report": rel(wiki / "_meta" / "extractions" / slug / "lexical-overlap-report.json", wiki)})
-    gates["post"] = rel(gate, wiki)
-    completed = [str(value) for value in state.get("completed_phases", [])]
-    if "post" not in completed:
-        completed.append("post")
-    write_state(wiki, slug, "DONE", "post", completed, gates, runner="library_audit.py")
+
+    def work(run: PhaseRun) -> None:
+        grounding_report = extraction_root(wiki, slug) / "lexical-overlap-report.json"
+        run.passed("post", {"audit_report": rel(report, wiki), "grounding_report": rel(grounding_report, wiki)})
+
+    run_phase("post", wiki, slug, work, record_failures=False)
     return True
 
 

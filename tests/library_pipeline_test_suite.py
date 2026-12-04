@@ -2503,9 +2503,11 @@ def test_finalization_requires_audit_and_reaches_done(tmp: Path) -> None:
     wiki = tmp / "wiki"
     slug = "book-final"
     root = wiki / "_meta" / "extractions" / slug
-    root.mkdir(parents=True)
+    (root / "gates").mkdir(parents=True)
     report = wiki / "_meta" / "reports" / "audit.json"
-    (root / "pipeline-state.json").write_text(json.dumps({"slug": slug, "status": "READY_FOR_POST", "current_phase": "5", "completed_phases": ["5"], "gates": {}}), encoding="utf-8")
+    phase5 = root / "gates" / "phase-5.json"
+    phase5.write_text(json.dumps({"phase": "5", "status": "PASS", "slug": slug}), encoding="utf-8")
+    (root / "pipeline-state.json").write_text(json.dumps({"slug": slug, "status": "READY_FOR_POST", "current_phase": "5", "completed_phases": ["5"], "gates": {"5": str(phase5.relative_to(wiki))}}), encoding="utf-8")
     assert library_audit.finalize_state(wiki, slug, False, True, report) is False
     assert json.loads((root / "pipeline-state.json").read_text(encoding="utf-8"))["status"] == "READY_FOR_POST"
     assert library_audit.finalize_state(wiki, slug, True, True, report) is True
