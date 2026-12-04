@@ -16,37 +16,22 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-BLOCK_RE_TEMPLATE = r"\^{slug}-ch(?P<ch>\d{{2}})-(?P<n>\d{{4,}})\b"
-
-
-def block_pattern(slug: str) -> re.Pattern[str]:
-    return re.compile(BLOCK_RE_TEMPLATE.format(slug=re.escape(slug)))
-
-
-def chapter_number_from_name(path: Path) -> int | None:
-    stem = path.stem
-    m = re.match(r"(?:ch(?:apter)?[-_]?)(\d+)", stem, re.IGNORECASE)
-    if m:
-        return int(m.group(1))
-    if re.match(r"part[-_]?\d+$", stem, re.IGNORECASE):
-        return 0
-    return None
-
-
-def is_bare_fallback_chunk(path: Path) -> bool:
-    return bool(re.match(r"part[-_]?\d+$", path.stem, re.IGNORECASE))
+from domain_library.chapter_format import (
+    block_anchor,
+    block_pattern,
+    chapter_number_from_name,
+    is_bare_fallback_chunk,
+    split_frontmatter,
+)
 
 
 def annotatable_files(input_dir: Path, include_fallback: bool = True) -> list[Path]:
     files: list[Path] = []
     for path in sorted(input_dir.glob("*.md")):
-        if ".orig." in path.name:
-            continue
         ch = chapter_number_from_name(path)
         if ch is None:
             continue
@@ -68,9 +53,7 @@ def collect_existing(files: list[Path], slug: str) -> dict[int, int]:
     return max_seen
 
 
-def should_skip_line(stripped: str, in_frontmatter: bool) -> bool:
-    if in_frontmatter:
-        return True
+def should_skip_line(stripped: str) -> bool:
     if not stripped or stripped == "\f":
         return True
     if stripped.startswith("#"):
@@ -85,33 +68,18 @@ def should_skip_line(stripped: str, in_frontmatter: bool) -> bool:
 
 def count_substantive_lines(path: Path) -> int:
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    in_frontmatter = False
-    frontmatter_done = False
-    count = 0
-    for line in lines:
-        stripped = line.strip()
-        if stripped == "---" and not frontmatter_done:
-            in_frontmatter = not in_frontmatter
-            if not in_frontmatter:
-                frontmatter_done = True
-            continue
-        if should_skip_line(stripped, in_frontmatter):
-            continue
-        count += 1
-    return count
+    _, body = split_frontmatter(lines)
+    return sum(not should_skip_line(line.strip()) for line in body)
 
 
 def annotate_file(path: Path, slug: str, ch_num: int, start_counter: int) -> dict[str, Any]:
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
     pat = block_pattern(slug)
-    anchor_line_pat = re.compile(BLOCK_RE_TEMPLATE.format(slug=re.escape(slug)) + r"$")
-    out: list[str] = []
+    out, lines = split_frontmatter(lines)
     counter = start_counter
     added = 0
     preserved = 0
     substantive = 0
-    in_frontmatter = False
-    frontmatter_done = False
     in_comment = False
 
     i = 0
@@ -119,13 +87,6 @@ def annotate_file(path: Path, slug: str, ch_num: int, start_counter: int) -> dic
     while i < n:
         line = lines[i]
         stripped = line.strip()
-        if stripped == "---" and not frontmatter_done:
-            in_frontmatter = not in_frontmatter
-            out.append(line)
-            if not in_frontmatter:
-                frontmatter_done = True
-            i += 1
-            continue
         if in_comment:
             out.append(line)
             if "-->" in stripped:
@@ -138,11 +99,11 @@ def annotate_file(path: Path, slug: str, ch_num: int, start_counter: int) -> dic
             i += 1
             continue
         # A bare anchor line belongs to the block above it (e.g. a table); copy silently.
-        if anchor_line_pat.match(stripped):
+        if pat.fullmatch(stripped):
             out.append(line)
             i += 1
             continue
-        if not in_frontmatter and stripped.startswith("|"):
+        if stripped.startswith("|"):
             # Obsidian resolves a table's block ID only when it sits on its own
             # line after the table, so the whole table is one addressable block.
             table_lines: list[str] = []
@@ -154,14 +115,14 @@ def annotate_file(path: Path, slug: str, ch_num: int, start_counter: int) -> dic
             out.extend(table_lines)
             substantive += 1
             next_stripped = lines[i].strip() if i < n else ""
-            if any(pat.search(t) for t in table_lines) or anchor_line_pat.match(next_stripped):
+            if any(pat.search(t) for t in table_lines) or pat.fullmatch(next_stripped):
                 preserved += 1
             else:
                 counter += 1
-                out.append(f"^{slug}-ch{ch_num:02d}-{counter:04d}\n")
+                out.append(block_anchor(slug, ch_num, counter) + "\n")
                 added += 1
             continue
-        if should_skip_line(stripped, in_frontmatter):
+        if should_skip_line(stripped):
             out.append(line)
             i += 1
             continue
@@ -172,14 +133,14 @@ def annotate_file(path: Path, slug: str, ch_num: int, start_counter: int) -> dic
             i += 1
             continue
         counter += 1
-        out.append(line.rstrip("\n") + f" ^{slug}-ch{ch_num:02d}-{counter:04d}\n")
+        out.append(line.rstrip("\n") + " " + block_anchor(slug, ch_num, counter) + "\n")
         added += 1
         i += 1
 
     if added:
         path.write_text("".join(out), encoding="utf-8")
     final_text = path.read_text(encoding="utf-8", errors="replace") if added else "".join(out)
-    block_ids = [m.group(0)[1:] for m in pat.finditer(final_text)]
+    block_ids = [m["id"] for m in pat.finditer(final_text)]
     return {
         "file": str(path),
         "chapter": ch_num,

@@ -21,7 +21,7 @@ from typing import Any
 from domain_library import library_phase31_source_index as phase31
 from domain_library import team_presentation_assembler as assembler
 from domain_library import wiki_integrity
-from domain_library.extraction_units import ExtractionUnit, discover_units
+from domain_library.chapter_format import ExtractionUnit, discover_units
 
 RUNNER = "library_phase35_presentations.py"
 CITED_BLOCK_RE = re.compile(r"\^([a-z0-9-]+-ch\d+-\d+)")

@@ -18,11 +18,11 @@ from domain_library.common import pipeline_parser
 from typing import Any
 
 
-from domain_library.extraction_units import ExtractionUnit, discover_units
+from domain_library.chapter_format import ExtractionUnit, block_pattern, discover_units
 from domain_library.verify_image_refs import verify as verify_image_refs
 
 VISION_MARKER_RE = re.compile(r"\b(?P<marker>VISION_[A-Z0-9_]+_NEEDED)\b")
-BLOCK_ID_RE = re.compile(r"\^(?P<block>[A-Za-z0-9][A-Za-z0-9._-]*-ch\d{2}-\d{4,})\b")
+BLOCK_ID_RE = block_pattern()
 IMAGE_RE = re.compile(r"!\[[^\]]*\]\((?P<ref>[^)]+)\)")
 SECTION_RE = re.compile(r"^###\s+(?P<id>\S+)\s*$", re.MULTILINE)
 KEY_VALUE_RE = re.compile(r"^(?P<key>[A-Za-z_][A-Za-z0-9_-]*):\s*(?P<value>.*)$")
@@ -110,7 +110,7 @@ def scan_unit_markers(unit: ExtractionUnit) -> list[dict[str, Any]]:
                     "chapter_file": str(path),
                     "line": line_no,
                     "marker": marker,
-                    "block_id": block_match.group("block") if block_match else "",
+                    "block_id": block_match["id"] if block_match else "",
                     "image_ref": strip_ref(image_match.group("ref")) if image_match else "",
                     "line_text": line.strip(),
                 }

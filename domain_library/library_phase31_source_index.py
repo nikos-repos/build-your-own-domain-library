@@ -13,7 +13,14 @@ from domain_library.common import pipeline_parser
 from typing import Any
 
 
-from domain_library.extraction_units import ExtractionUnit, discover_units
+from domain_library.chapter_format import (
+    ExtractionUnit,
+    block_text,
+    discover_units,
+    iter_block_candidates,
+    parse_frontmatter,
+    split_frontmatter,
+)
 
 CATEGORIES = [
     "Definitions",
@@ -184,55 +191,35 @@ def has_keyword(text: str, keyword: str) -> bool:
 
 def title_for_unit(path: Path, fallback: str) -> str:
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    for line in lines[:30]:
-        if line.strip().startswith("title:"):
-            return line.split(":", 1)[1].strip().strip('"').strip("'") or fallback
-    for line in lines[:50]:
+    frontmatter, body = split_frontmatter(lines)
+    title = parse_frontmatter(frontmatter).get("title")
+    if title:
+        return title
+    for line in body[:50]:
         if line.startswith("#"):
             return re.sub(r"^#+\s*", "", line).strip() or fallback
     return fallback
 
 
-def block_patterns(slug: str) -> tuple[re.Pattern[str], re.Pattern[str]]:
-    same = re.compile(rf"\^(?P<id>{re.escape(slug)}-ch(?P<ch>\d{{2}})-(?P<n>\d{{4,}}))\b")
-    any_like = re.compile(r"\^(?P<id>[A-Za-z0-9][A-Za-z0-9._-]*-ch(?P<ch>\d{1,2})-(?P<n>\d+))\b")
-    return same, any_like
-
-
 def extract_blocks(unit: ExtractionUnit, slug: str) -> tuple[list[dict[str, Any]], list[str]]:
     path = Path(unit.chapter_path)
-    same, any_like = block_patterns(slug)
     failures: list[str] = []
     blocks: list[dict[str, Any]] = []
     seen_in_file: set[str] = set()
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    for line_no, line in enumerate(lines, start=1):
-        same_matches = list(same.finditer(line))
-        same_spans = [m.span() for m in same_matches]
-        for match in any_like.finditer(line):
-            if any(start <= match.start() and match.end() <= end for start, end in same_spans):
-                continue
-            failures.append(f"wrong-slug or malformed block ID in {path}:{line_no}: {match.group('id')}")
-        for match in same_matches:
-            block_id = match.group("id")
-            ch = int(match.group("ch"))
-            if ch != unit.chapter_num:
-                failures.append(f"block ID chapter mismatch in {path}:{line_no}: {block_id} expected ch{unit.chapter_num:02d}")
-            if block_id in seen_in_file:
-                failures.append(f"duplicate block ID within unit {unit.unit_id}: {block_id}")
-            seen_in_file.add(block_id)
-            clean = line[: match.start()].strip()
-            if not clean:
-                # Standalone anchor line (e.g. a table's block ID): classify the
-                # block it anchors, which is the nearest non-blank line above.
-                for prev in range(line_no - 2, -1, -1):
-                    if lines[prev].strip():
-                        clean = lines[prev].strip()
-                        break
-                else:
-                    clean = line.strip()
-            category = classify(clean)
-            blocks.append({"block_id": block_id, "line": line_no, "text": clean, "category": category})
+    for index, match, valid in iter_block_candidates(lines, slug):
+        block_id = match["id"]
+        line_no = index + 1
+        if not valid:
+            failures.append(f"wrong-slug or malformed block ID in {path}:{line_no}: {block_id}")
+            continue
+        if int(match["ch"]) != unit.chapter_num:
+            failures.append(f"block ID chapter mismatch in {path}:{line_no}: {block_id} expected ch{unit.chapter_num:02d}")
+        if block_id in seen_in_file:
+            failures.append(f"duplicate block ID within unit {unit.unit_id}: {block_id}")
+        seen_in_file.add(block_id)
+        clean = block_text(lines, index, match)
+        blocks.append({"block_id": block_id, "line": line_no, "text": clean, "category": classify(clean)})
     return blocks, failures
 
 

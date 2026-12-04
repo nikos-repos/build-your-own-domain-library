@@ -20,7 +20,7 @@ from domain_library import pipeline_run_manifest
 from domain_library import library_phase31_source_index as phase31
 from domain_library import wiki_integrity
 from domain_library.extraction_schema import validate_extraction_file
-from domain_library.extraction_units import ExtractionUnit, discover_units
+from domain_library.chapter_format import ExtractionUnit, discover_units
 
 RUNNER = "library_phase34_verify.py"
 BLOCK_ID_RE = re.compile(r"\^([a-z0-9-]+-ch\d+-\d+)")

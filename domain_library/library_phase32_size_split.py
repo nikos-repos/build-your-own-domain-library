@@ -23,7 +23,7 @@ from typing import Any
 from domain_library import library_phase30_vision as phase30
 from domain_library import library_phase31_source_index as phase31
 from domain_library.chapter_size_splitter import line_count, split_chapter
-from domain_library.extraction_units import ExtractionUnit, discover_units
+from domain_library.chapter_format import ExtractionUnit, discover_units
 from domain_library.verify_image_refs import verify as verify_image_refs
 
 RUNNER = "library_phase32_size_split.py"

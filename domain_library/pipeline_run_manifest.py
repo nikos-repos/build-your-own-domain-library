@@ -9,13 +9,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 from datetime import datetime, timezone
 from pathlib import Path
 from domain_library.common import pipeline_parser
 from typing import Any
 
-from domain_library.extraction_units import discover_units
+from domain_library.chapter_format import block_pattern, discover_units
 from domain_library.common import configured_lanes, load_domain_config, write_json
 
 
@@ -53,7 +52,7 @@ def file_record(path: Path, wiki: Path, slug: str) -> dict[str, Any]:
         rec["size_bytes"] = path.stat().st_size
         if path.is_file():
             text = path.read_text(encoding="utf-8", errors="replace")
-            rec["block_id_count"] = len(re.findall(rf"\^{re.escape(slug)}-ch\d{{2}}-\d+", text))
+            rec["block_id_count"] = sum(1 for _ in block_pattern(slug).finditer(text))
     return rec
 
 

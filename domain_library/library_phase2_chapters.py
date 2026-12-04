@@ -18,7 +18,7 @@ from typing import Any
 
 
 from domain_library.chapter_splitter import split_chapters
-from domain_library.extraction_units import discover_units
+from domain_library.chapter_format import discover_units
 
 
 from domain_library.common import (  # shared plumbing — audit T10

@@ -31,7 +31,7 @@ from typing import Any
 
 
 from domain_library import library_phase31_source_index as phase31
-from domain_library.extraction_units import ExtractionUnit, discover_units
+from domain_library.chapter_format import ExtractionUnit, discover_units
 
 RUNNER = "library_phase33_dispatch.py"
 

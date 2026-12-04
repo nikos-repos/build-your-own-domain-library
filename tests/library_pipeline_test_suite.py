@@ -16,7 +16,7 @@ from typing import Any
 from domain_library import scoring_layer
 from domain_library import wiki_integrity
 from domain_library import library_phase31_source_index as phase31
-from domain_library.extraction_units import discover_units
+from domain_library.chapter_format import discover_units
 from domain_library.resolve_ocr_output import resolve
 from domain_library.verify_image_refs import verify as verify_images
 

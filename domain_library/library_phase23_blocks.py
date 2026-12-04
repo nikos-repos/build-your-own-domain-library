@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,12 +11,14 @@ from domain_library.common import pipeline_parser
 from typing import Any
 
 
-from domain_library.block_annotator import annotate_directory, chapter_number_from_name, is_bare_fallback_chunk
-from domain_library.extraction_units import discover_units
+from domain_library.block_annotator import annotate_directory
+from domain_library.chapter_format import (
+    chapter_number_from_name,
+    discover_units,
+    is_bare_fallback_chunk,
+    iter_block_candidates,
+)
 from domain_library.blockid_validator import duplicate_suspects
-
-ANY_BLOCKLIKE_RE = re.compile(r"\^(?P<id>[A-Za-z0-9][A-Za-z0-9._-]*-ch\d{1,2}-\d+)\b")
-
 
 from domain_library.common import (  # shared plumbing — audit T10
     extraction_root,
@@ -92,29 +93,26 @@ def validate_manifest_files(raw_root: Path, chapters_dir: Path, manifest_path: P
             raise RuntimeError(f"bare fallback chunk is forbidden in canonical Phase 2.3: {path.name}")
     units = discover_units(chapters_dir, slug)
     if len(units) != len(paths):
-        raise RuntimeError(f"manifest has {len(paths)} files but extraction_units discovered {len(units)}")
+        raise RuntimeError(f"manifest has {len(paths)} files but chapter discovery found {len(units)}")
     return manifest, paths
 
 
 def scan_block_ids(paths: list[Path], slug: str) -> dict[str, Any]:
-    valid_re = re.compile(rf"\^(?P<id>{re.escape(slug)}-ch(?P<ch>\d{{2}})-(?P<n>\d{{4,}}))\b")
     wrong: list[dict[str, Any]] = []
     mismatched_chapter: list[dict[str, Any]] = []
     occurrences: dict[str, list[dict[str, Any]]] = {}
     for path in paths:
         file_ch = chapter_number_from_name(path)
         text = path.read_text(encoding="utf-8", errors="replace")
-        for line_no, line in enumerate(text.splitlines(), start=1):
-            valid_spans = [match.span() for match in valid_re.finditer(line)]
-            for match in valid_re.finditer(line):
-                block_id = match.group("id")
-                occurrences.setdefault(block_id, []).append({"file": str(path), "line": line_no})
-                if file_ch is not None and int(match.group("ch")) != file_ch:
-                    mismatched_chapter.append({"file": str(path), "line": line_no, "block_id": block_id, "file_chapter": file_ch})
-            for match in ANY_BLOCKLIKE_RE.finditer(line):
-                if any(start <= match.start() and match.end() <= end for start, end in valid_spans):
-                    continue
-                wrong.append({"file": str(path), "line": line_no, "block_id": match.group("id")})
+        for index, match, valid in iter_block_candidates(text.splitlines(), slug):
+            block_id = match["id"]
+            location = {"file": str(path), "line": index + 1}
+            if not valid:
+                wrong.append({**location, "block_id": block_id})
+                continue
+            occurrences.setdefault(block_id, []).append(location)
+            if file_ch is not None and int(match["ch"]) != file_ch:
+                mismatched_chapter.append({**location, "block_id": block_id, "file_chapter": file_ch})
     duplicates = [{"block_id": block_id, "occurrences": occ} for block_id, occ in occurrences.items() if len(occ) > 1]
     return {
         "block_ids": occurrences,

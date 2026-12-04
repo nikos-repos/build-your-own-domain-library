@@ -15,6 +15,7 @@ import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from domain_library.chapter_format import chapter_filename, render_frontmatter, unit_id_for
 from domain_library.common import write_json
 from typing import Any
 
@@ -39,24 +40,6 @@ def clean_title(raw: str) -> str:
     title = re.sub(r"\*\*(.*?)\*\*", r"\1", title)
     title = re.sub(r"\s+", " ", title)
     return title.strip()
-
-
-def sanitize_filename(title: str, chapter: int, kind: str = "chapter") -> str:
-    safe = re.sub(r"[^\w\s-]", "", title).strip().lower()
-    safe = re.sub(r"[-\s]+", "-", safe).strip("-")
-    if not safe:
-        safe = "untitled"
-    safe = safe[:60]
-    if kind == "part":
-        return f"part-{chapter:03d}-{safe}"
-    return f"ch-{chapter:02d}-{safe}"
-
-
-def unit_id_for(chapter: int, filename: str) -> str:
-    part = re.search(r"(?:^|[-_])part[-_]?(\d+)(?:[-_]|$)", Path(filename).stem, re.IGNORECASE)
-    if part:
-        return f"ch{chapter:02d}-part{int(part.group(1)):02d}"
-    return f"ch{chapter:02d}"
 
 
 def load_canonical_boundaries(path: Path, line_count: int) -> tuple[list[Boundary], dict[str, Any]]:
@@ -221,10 +204,6 @@ def detect_boundaries(lines: list[str], boundaries_path: Path | None = None) -> 
     return [], "fallback-required", {}
 
 
-def quote_yaml(value: str) -> str:
-    return json.dumps(value, ensure_ascii=False)
-
-
 def split_chapters(
     input_path: Path,
     output_dir: Path,
@@ -252,7 +231,7 @@ def split_chapters(
     written: list[dict[str, Any]] = []
     seen_files: set[str] = set()
     for boundary in boundaries:
-        filename = boundary.filename or f"{sanitize_filename(boundary.title, boundary.chapter, boundary.kind)}.md"
+        filename = boundary.filename or chapter_filename(boundary.title, boundary.chapter, boundary.kind)
         if not filename.endswith(".md"):
             filename = f"{filename}.md"
         if filename in seen_files:
@@ -262,18 +241,16 @@ def split_chapters(
         chunk_lines = lines[boundary.line_start:boundary.line_end]
         if not chunk_lines:
             raise ValueError(f"empty chapter split for {boundary.title!r}")
-        unit_id = unit_id_for(boundary.chapter, filename)
-        frontmatter = (
-            "---\n"
-            f"source: {quote_yaml(f'[[{slug}]]')}\n"
-            f"chapter: {boundary.chapter}\n"
-            f"unit_id: {quote_yaml(unit_id)}\n"
-            f"title: {quote_yaml(boundary.title)}\n"
-            f"source_lines: {quote_yaml(f'{boundary.line_start + 1}-{boundary.line_end}')}\n"
-            'page_range: "unknown"\n'
-            f"ingested: {datetime.now().strftime('%Y-%m-%d')}\n"
-            "---\n"
-        )
+        unit_id = unit_id_for(boundary.chapter, out_path)
+        frontmatter = render_frontmatter({
+            "source": f"[[{slug}]]",
+            "chapter": boundary.chapter,
+            "unit_id": unit_id,
+            "title": boundary.title,
+            "source_lines": f"{boundary.line_start + 1}-{boundary.line_end}",
+            "page_range": "unknown",
+            "ingested": datetime.now().strftime("%Y-%m-%d"),
+        })
         out_path.write_text(frontmatter + "".join(chunk_lines).strip() + "\n", encoding="utf-8")
         try:
             file_ref = str(out_path.relative_to(input_path.parent))

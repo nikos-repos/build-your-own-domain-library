@@ -15,9 +15,9 @@ Usage:
 
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
+from domain_library.chapter_format import block_pattern, block_text
 from domain_library.common import write_json
 from domain_library._minhash import estimated_jaccard, signature, words
 from typing import Set, List, Dict
@@ -26,7 +26,7 @@ from typing import Set, List, Dict
 def collect_block_ids_from_chapters(chapters_dir: Path, slug: str) -> Set[str]:
     """Scan all chapter files and collect every block ID present."""
     block_ids = set()
-    pattern = re.compile(rf'\^({re.escape(slug)}-ch\d+-\d+)')
+    pattern = block_pattern(slug)
 
     for ch_file in sorted(chapters_dir.glob("*.md")):
         if ".orig." in ch_file.name:
@@ -34,7 +34,7 @@ def collect_block_ids_from_chapters(chapters_dir: Path, slug: str) -> Set[str]:
         with open(ch_file) as f:
             content = f.read()
         for match in pattern.finditer(content):
-            block_ids.add(match.group(1))  # capture excludes leading ^
+            block_ids.add(match["id"])
 
     return block_ids
 
@@ -105,21 +105,13 @@ def collect_block_ids_from_extractions(extractions_dir: Path) -> Dict[str, List[
 
 def collect_block_texts(chapter_paths: List[Path], slug: str) -> Dict[str, str]:
     """Return annotated block text keyed by its same-slug block ID."""
-    pattern = re.compile(rf"\^(?P<id>{re.escape(slug)}-ch\d+-\d+)\b")
+    pattern = block_pattern(slug)
     blocks: Dict[str, str] = {}
     for path in sorted(chapter_paths):
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         for index, line in enumerate(lines):
             for match in pattern.finditer(line):
-                text = line[:match.start()].strip()
-                if not text and line.strip() == match.group(0):
-                    table: List[str] = []
-                    cursor = index - 1
-                    while cursor >= 0 and lines[cursor].lstrip().startswith("|"):
-                        table.append(lines[cursor])
-                        cursor -= 1
-                    text = "\n".join(reversed(table))
-                blocks[match.group("id")] = text
+                blocks[match["id"]] = block_text(lines, index, match)
     return blocks
 
 

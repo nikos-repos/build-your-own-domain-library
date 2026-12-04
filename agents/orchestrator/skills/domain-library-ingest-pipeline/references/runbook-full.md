@@ -116,7 +116,7 @@ If automatic detection under-splits or fails, write `raw/papers/$SLUG/chapter-bo
 }
 ```
 
-The runner fails fixed-size fallback, refuses to overwrite a non-empty `chapters/` unless `--force` is explicit, writes `manifest.json`, validates `extraction_units.py`, and records phase `2.1`/`2.2` gates.
+The runner fails fixed-size fallback, refuses to overwrite a non-empty `chapters/` unless `--force` is explicit, writes `manifest.json`, checks that chapter files match the manifest, and records phase `2.1`/`2.2` gates.
 
 Phase 2.3 is gated by:
 

@@ -9,14 +9,21 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-PART_SUFFIX_RE = re.compile(r"(?:^|[-_])part[-_]?(\d+)$", re.IGNORECASE)
-CHAPTER_RE = re.compile(r"(?:ch(?:apter)?[-_]?)?(\d+)", re.IGNORECASE)
+from domain_library.chapter_format import (
+    chapter_number_from_name,
+    parse_frontmatter,
+    parse_source_range,
+    parse_unit,
+    part_number,
+    part_path_for,
+    render_frontmatter,
+    split_frontmatter,
+)
 
 
 def utc_now() -> str:
@@ -25,61 +32,6 @@ def utc_now() -> str:
 
 def line_count(path: Path) -> int:
     return len(path.read_text(encoding="utf-8", errors="replace").splitlines())
-
-
-def split_frontmatter(lines: list[str]) -> tuple[list[str], list[str]]:
-    if not lines or lines[0].strip() != "---":
-        return [], lines
-    for idx in range(1, len(lines)):
-        if lines[idx].strip() == "---":
-            return lines[: idx + 1], lines[idx + 1 :]
-    return [], lines
-
-
-def parse_frontmatter(frontmatter: list[str]) -> dict[str, str]:
-    fields: dict[str, str] = {}
-    for raw in frontmatter[1:-1]:
-        if ":" not in raw:
-            continue
-        key, value = raw.split(":", 1)
-        key = key.strip()
-        value = value.strip().strip('"').strip("'")
-        if key:
-            fields[key] = value
-    return fields
-
-
-def quote_yaml(value: str) -> str:
-    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
-def parse_source_range(value: str) -> tuple[int, int] | None:
-    match = re.search(r"(\d+)\s*-\s*(\d+)", value)
-    if not match:
-        return None
-    return int(match.group(1)), int(match.group(2))
-
-
-def infer_chapter(path: Path, fallback: str = "0") -> str:
-    match = CHAPTER_RE.match(path.stem)
-    if match:
-        return str(int(match.group(1)))
-    return fallback
-
-
-def unit_id_for_part(path: Path) -> str:
-    chapter_match = CHAPTER_RE.match(path.stem)
-    part_match = PART_SUFFIX_RE.search(path.stem)
-    if not chapter_match or not part_match:
-        raise ValueError(f"cannot infer chapter/part unit id from {path.name}")
-    return f"ch{int(chapter_match.group(1)):02d}-part{int(part_match.group(1)):02d}"
-
-
-def part_path_for(path: Path, part_num: int) -> Path:
-    if PART_SUFFIX_RE.search(path.stem):
-        raise ValueError(f"refusing nested split of already-parted unit: {path.name}")
-    suffix = path.suffix or ".md"
-    return path.with_name(f"{path.stem}-part{part_num:02d}{suffix}")
 
 
 def find_split_points(lines: list[str], max_lines: int, split_window: int = 100) -> list[int]:
@@ -120,7 +72,7 @@ def render_part_frontmatter(
     body_end: int,
     slug: str = "",
 ) -> str:
-    chapter = original_fields.get("chapter") or infer_chapter(original_path)
+    chapter = original_fields.get("chapter") or str(chapter_number_from_name(original_path) or 0)
     title = original_fields.get("title") or original_path.stem.replace("-", " ").replace("_", " ").strip()
     source = original_fields.get("source") or (f"[[{slug}]]" if slug else "")
     page_range = original_fields.get("page_range", "unknown")
@@ -133,23 +85,21 @@ def render_part_frontmatter(
     else:
         source_lines = original_fields.get("source_lines", "unknown")
 
-    lines = ["---"]
-    if source:
-        lines.append(f"source: {quote_yaml(source)}")
-    lines.extend(
-        [
-            f"chapter: {chapter}",
-            f"unit_id: {quote_yaml(unit_id_for_part(part_path))}",
-            f"title: {quote_yaml(f'{title} (part {part_num:02d})')}",
-            f"source_lines: {quote_yaml(source_lines)}",
-            f"page_range: {quote_yaml(page_range)}",
-            f"ingested: {ingested}",
-            f"phase_3_2_split_from: {quote_yaml(original_path.name)}",
-            f"phase_3_2_part: {quote_yaml(f'{part_num}/{part_count}')}",
-            "---",
-        ]
+    unit = parse_unit(part_path)
+    if unit is None or unit[1] is None:
+        raise ValueError(f"cannot infer chapter/part unit id from {part_path.name}")
+    fields = {"source": source} if source else {}
+    fields.update(
+        chapter=chapter,
+        unit_id=unit[2],
+        title=f"{title} (part {part_num:02d})",
+        source_lines=source_lines,
+        page_range=page_range,
+        ingested=ingested,
+        phase_3_2_split_from=original_path.name,
+        phase_3_2_part=f"{part_num}/{part_count}",
     )
-    return "\n".join(lines) + "\n"
+    return render_frontmatter(fields)
 
 
 def rendered_line_count(text: str) -> int:
@@ -180,7 +130,7 @@ def split_chapter(
     }
     if total_lines <= max_lines:
         return report
-    if PART_SUFFIX_RE.search(path.stem):
+    if part_number(path) is not None:
         raise ValueError(f"refusing nested split of already-parted unit: {path.name}")
 
     frontmatter, body = split_frontmatter(lines)

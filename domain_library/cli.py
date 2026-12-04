@@ -23,9 +23,9 @@ GLM_OCR_PARSER = "glm-ocr"
 RUNNERS = (
     "block_annotator",
     "blockid_validator",
+    "chapter_format",
     "chapter_size_splitter",
     "chapter_splitter",
-    "extraction_units",
     "fidelity_reconstructor",
     "format_pages",
     "glm_ocr",
