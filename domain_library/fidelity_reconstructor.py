@@ -31,11 +31,6 @@ from domain_library.common import write_json
 from domain_library.html_table_converter import convert_html_table
 
 
-# Block types that may need vision enrichment. Formula regions already contain
-# their parser-provided notation, so markers are for unresolvable images only.
-VISION_TYPES = set()
-
-# Noise types to skip entirely
 SKIP_NATIVE_LABELS = {"vision_footnote", "page_number", "number", "header"}
 
 
@@ -228,14 +223,16 @@ def process_page(
         content = region.get("content", "")
         bbox = region.get("bbox_2d", [])
         image_path = region.get("image_path", "")
+        is_remote = bool(image_path) and str(image_path).lower().startswith(("http://", "https://"))
         idx = region.get("index", 0)
 
         # Build traceability comment
         bbox_str = ",".join(str(int(b)) for b in bbox) if bbox else ""
         trace = f"<!-- block:{label}:{page_idx}:{bbox_str}:{native_label} -->"
 
-        # Skip noise types
-        if native_label in SKIP_NATIVE_LABELS:
+        if image_path and not is_remote:
+            label = "image"
+        elif native_label in SKIP_NATIVE_LABELS:
             stats["skipped"] += 1
             continue
 
@@ -268,7 +265,6 @@ def process_page(
             lines.append("")
             lines.append(trace)
             if image_path:
-                is_remote = str(image_path).lower().startswith(("http://", "https://"))
                 if images_dir and not is_remote:
                     full_path = os.path.join(images_dir, os.path.basename(image_path))
                 else:
@@ -309,24 +305,20 @@ def process_page(
                 stats["skipped"] += 1
                 continue
 
-            # Code block detection
-            if detect_code_block(content):
-                lines.append("")
-                lines.append(trace)
+            # Firecrawl's native region is a whole page of already formatted Markdown.
+            native_markdown = native_label == "firecrawl_pdf_inspector"
+            lines.append("")
+            lines.append(trace)
+            if not native_markdown and detect_code_block(content):
                 if "```" not in content:
-                    lines.append("```python")
-                    lines.append(content)
-                    lines.append("```")
+                    lines.extend(("```python", content, "```"))
                 else:
                     lines.append(content)
-                lines.append("<!-- /block -->")
                 stats["code"] += 1
             else:
-                lines.append("")
-                lines.append(trace)
-                lines.append(content.strip())
-                lines.append("<!-- /block -->")
+                lines.append(content if native_markdown else content.strip())
                 stats["text"] += 1
+            lines.append("<!-- /block -->")
 
         # ── Unknown / catch-all ──
         else:
