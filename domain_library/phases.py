@@ -1,16 +1,23 @@
 """The single owner of the ingest phase order and the statuses that move a slug through it.
 
 @cc [label:architecture] phases-single-owner
-Phase ids, their order, READY statuses and `next` guidance are defined only
-here. Table order is pipeline order: a phase's predecessor is the row before
-it, and passing a phase writes the next row's READY status (DONE after the
-last row). `domain-library rerun` takes its choices and order from PHASES;
-`domain-library next` renders its commands and guidance from this module.
-deletes: cli.PHASE_ORDER, next.NEXT
+Phase ids, their order, READY statuses, `next` guidance and the gate/state
+transitions of a runner are defined only here. Table order is pipeline order:
+a phase's predecessor is the row before it, and passing a phase writes the
+next row's READY status (DONE after the last row). `domain-library rerun`
+takes its choices and order from PHASES; `domain-library next` renders its
+commands and guidance from this module; runners admit and record their work
+through `run_phase`.
+deletes: cli.PHASE_ORDER, next.NEXT, the runners' write_state wrappers, preflight_phaseNN and try/except state code
 """
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, NoReturn, TypeVar
+
+from domain_library.common import gate_path, load_state, read_json, rel, write_gate, write_json, write_state
 
 
 @dataclass(frozen=True)
@@ -78,3 +85,120 @@ STATUS_GUIDANCE = {
         "up to their overwrite latches). Do not skip ahead."
     ),
 }
+
+
+def status_after(phase_id: str) -> str:
+    """The status a slug moves to when `phase_id` passes."""
+    index = PHASE_IDS.index(phase_id) + 1
+    return PHASES[index].ready if index < len(PHASES) else "DONE"
+
+
+class PhaseRun:
+    """One runner invocation over its phases: the table rows that share its runner.
+
+    Work callbacks read the admitted state through it and record gates with `passed`.
+    """
+
+    def __init__(self, wiki: Path, slug: str, phases: tuple[Phase, ...], report_path: Path | None, report: dict[str, Any]) -> None:
+        self.wiki = wiki
+        self.slug = slug
+        self.phases = phases
+        self.report_path = report_path
+        self.report = report  # the phase report as last built; marked FAIL on failure
+        self.previous_gate: dict[str, Any] = {}
+        self.gates: dict[str, str] = {}
+        self.completed: list[str] = []
+        self.written: list[str] = []  # phases whose gate this run wrote, in order
+
+    def admit(self) -> None:
+        state = load_state(self.wiki, self.slug)
+        first = self.phases[0]
+        index = PHASES.index(first)
+        if index:
+            previous = PHASES[index - 1].id
+            path = gate_path(self.wiki, self.slug, previous)
+            if not path.exists():
+                raise FileNotFoundError(f"Phase {previous} gate not found: {path}")
+            self.previous_gate = read_json(path)
+            if self.previous_gate.get("status") != "PASS":
+                raise RuntimeError(f"Phase {previous} gate is not PASS: {path}")
+            if previous not in {str(x) for x in state.get("completed_phases", [])}:
+                raise RuntimeError(f"pipeline-state.json does not mark Phase {previous} complete")
+        status = state.get("status")
+        admitted = {ready for ready, phase in PHASE_BY_READY.items() if phase in self.phases}
+        admitted.add(status_after(self.phases[-1].id))
+        resumable = status in ("IN_PROGRESS", "FAILED") and str(state.get("current_phase")) in {phase.id for phase in self.phases}
+        if status not in admitted and not resumable:
+            raise RuntimeError(f"pipeline-state status is not ready for Phase {first.id}: {status}")
+        self.gates = {str(k): str(v) for k, v in state.get("gates", {}).items()}
+        self.completed = [str(x) for x in state.get("completed_phases", [])]
+
+    def passed(self, phase_id: str, payload: dict[str, Any], inputs: list[Path] | None = None) -> str:
+        """Write `phase_id`'s PASS gate and record it; returns the gate's wiki-relative path."""
+        self.gates[phase_id] = rel(write_gate(self.wiki, self.slug, phase_id, "PASS", payload, inputs), self.wiki)
+        if phase_id not in self.completed:
+            self.completed.append(phase_id)
+        self.written.append(phase_id)
+        return self.gates[phase_id]
+
+    def finish(self) -> None:
+        last = self.written[-1]
+        write_state(self.wiki, self.slug, status_after(last), last, self.completed, self.gates, runner=f"{self.phases[0].runner}.py")
+
+    def fail(self, exc: Exception) -> NoReturn:
+        phase = next((p.id for p in self.phases if p.id not in self.written), self.phases[-1].id)
+        payload: dict[str, Any] = {"reason": str(exc)}
+        if self.report_path is not None:
+            if self.report and self.report.get("status") != "FAIL":
+                self.report["status"] = "FAIL"
+                self.report["failures"] = [str(exc)]
+                write_json(self.report_path, self.report)
+            payload["report"] = rel(self.report_path, self.wiki) if self.report_path.exists() else ""
+        self.gates[phase] = rel(write_gate(self.wiki, self.slug, phase, "FAIL", payload), self.wiki)
+        try:
+            prior = load_state(self.wiki, self.slug)
+        except Exception:  # missing or unreadable state: there are no records to keep
+            prior = {}
+        gates = {str(k): str(v) for k, v in (prior.get("gates") or {}).items()}
+        gates.update(self.gates)
+        completed = [str(x) for x in prior.get("completed_phases") or []]
+        completed += [p for p in self.completed if p not in completed]
+        write_state(self.wiki, self.slug, "FAILED", phase, completed, gates, runner=f"{self.phases[0].runner}.py")
+        print(f"ERROR: {exc}", file=sys.stderr)
+        raise SystemExit(2)
+
+
+T = TypeVar("T")
+
+
+def run_phase(
+    first: str,
+    wiki: Path,
+    slug: str,
+    work: Callable[[PhaseRun], T],
+    *,
+    report_path: Path | None = None,
+    report: dict[str, Any] | None = None,
+) -> T:
+    """Admit, run and record one runner's phases, starting at phase `first`.
+
+    @cc [label:product] phase-run-transitions
+    Admission: the previous row's gate is PASS and in completed_phases, and the
+    status is a READY status of the runner's phases, the status its last phase
+    writes on PASS (rerun of a finished phase), or IN_PROGRESS/FAILED with
+    current_phase among its phases. Success: state moves to the status after the
+    last gate `work` passed, keeping every on-disk gate and completed record.
+    Failure (admission or work): a FAIL gate for the first phase not passed in
+    this run, a FAILED state merged with the on-disk gates and completed phases,
+    `ERROR: <reason>` on stderr, exit 2. With `report_path`, the FAIL gate names
+    the report and an unfailed `run.report` is rewritten as FAIL.
+    """
+    runner = PHASES[PHASE_IDS.index(first)].runner
+    run = PhaseRun(wiki, slug, tuple(phase for phase in PHASES if phase.runner == runner), report_path, {} if report is None else report)
+    try:
+        run.admit()
+        result = work(run)
+        run.finish()
+    except Exception as exc:
+        run.fail(exc)
+    return result

@@ -5,9 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import sys
 from collections import Counter
-from datetime import datetime, timezone
 from pathlib import Path
 from domain_library.common import pipeline_parser
 from typing import Any
@@ -98,41 +96,9 @@ CODE_DATA_PATTERNS = [
 SOURCE_JSON_RE = re.compile(r"<!--\s*source_index_json\s*\n(?P<json>.*?)\n\s*-->", re.DOTALL)
 
 
-from domain_library.common import (  # shared plumbing — audit T10
-    extraction_root,
-    gate_path,
-    load_state,
-    read_json,
-    rel,
-    resolve_path,
-    state_path,
-    utc_now,
-    write_gate,
-    write_json,
-)
+from domain_library.common import rel, utc_now, write_json
 from domain_library import common as pipeline_common
-
-RUNNER = "library_phase31_source_index.py"
-
-
-def write_state(wiki: Path, slug: str, status: str, current_phase: str, completed: list[str], gates: dict[str, str]) -> None:
-    pipeline_common.write_state(wiki, slug, status, current_phase, completed, gates, runner=RUNNER)
-
-
-def preflight_phase30(wiki: Path, slug: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    state = load_state(wiki, slug)
-    gate = gate_path(wiki, slug, "3.0")
-    if not gate.exists():
-        raise FileNotFoundError(f"Phase 3.0 gate not found: {gate}")
-    gate_data = read_json(gate)
-    if gate_data.get("status") != "PASS":
-        raise RuntimeError(f"Phase 3.0 gate is not PASS: {gate}")
-    completed = set(str(x) for x in state.get("completed_phases", []))
-    if "3.0" not in completed:
-        raise RuntimeError("pipeline-state.json does not mark Phase 3.0 complete")
-    if state.get("status") not in {"READY_FOR_3.1", "READY_FOR_3.2", "IN_PROGRESS"}:
-        raise RuntimeError(f"pipeline-state status is not ready for Phase 3.1: {state.get('status')}")
-    return state, gate_data
+from domain_library.phases import PhaseRun, run_phase
 
 
 def classify(text: str) -> str:
@@ -320,13 +286,8 @@ def main() -> None:
     raw_root = wiki / "raw" / "papers" / slug
     chapters_dir = raw_root / "chapters"
     report_path = raw_root / "source-index-report.json"
-    gates: dict[str, str] = {}
-    completed: list[str] = []
-    report: dict[str, Any] = {}
-    try:
-        state, phase30 = preflight_phase30(wiki, slug)
-        gates.update({str(k): str(v) for k, v in state.get("gates", {}).items()})
-        completed = [str(x) for x in state.get("completed_phases", [])]
+
+    def work(run: PhaseRun) -> dict[str, Any]:
         if not chapters_dir.exists():
             raise FileNotFoundError(f"chapters directory not found: {chapters_dir}")
         units = discover_units(chapters_dir, slug)
@@ -366,11 +327,11 @@ def main() -> None:
         duplicates = sorted(block_id for block_id, count in Counter(all_ids).items() if count > 1)
         if duplicates:
             all_failures.append(f"duplicate block IDs across units: {duplicates[:10]}")
-        report = {
+        report = run.report = {
             "status": "FAIL" if all_failures else "PASS",
             "slug": slug,
             "generated_at": utc_now(),
-            "phase_3_0_gate": phase30,
+            "phase_3_0_gate": run.previous_gate,
             "unit_count": len(units),
             "total_block_ids": len(all_ids),
             "unique_block_ids": len(set(all_ids)),
@@ -381,47 +342,26 @@ def main() -> None:
         if all_failures:
             raise RuntimeError("; ".join(all_failures[:10]))
 
-        phase31_gate = write_gate(
-            wiki,
-            slug,
+        gate = run.passed(
             "3.1",
-            "PASS",
             {
                 "report": rel(report_path, wiki),
-                "phase_3_0_gate": phase30,
+                "phase_3_0_gate": run.previous_gate,
                 "unit_count": len(units),
                 "total_block_ids": len(all_ids),
                 "unique_block_ids": len(set(all_ids)),
             },
         )
-        gates["3.1"] = rel(phase31_gate, wiki)
-        if "3.1" not in completed:
-            completed.append("3.1")
-        write_state(wiki, slug, "READY_FOR_3.2", "3.1", completed, gates)
-    except Exception as exc:
-        if report and report.get("status") != "FAIL":
-            report["status"] = "FAIL"
-            report["failures"] = [str(exc)]
-            write_json(report_path, report)
-        fail_gate = write_gate(wiki, slug, "3.1", "FAIL", {"reason": str(exc), "report": rel(report_path, wiki) if report_path.exists() else ""})
-        gates["3.1"] = rel(fail_gate, wiki)
-        write_state(wiki, slug, "FAILED", "3.1", completed, gates)
-        print(f"ERROR: {exc}", file=sys.stderr)
-        raise SystemExit(2)
+        return {
+            "status": "PASS",
+            "slug": slug,
+            "phase_3_1_gate": gate,
+            "report": rel(report_path, wiki),
+            "unit_count": len(units),
+            "total_block_ids": len(all_ids),
+        }
 
-    print(
-        json.dumps(
-            {
-                "status": "PASS",
-                "slug": slug,
-                "phase_3_1_gate": gates["3.1"],
-                "report": rel(report_path, wiki),
-                "unit_count": len(units),
-                "total_block_ids": len(all_ids),
-            },
-            indent=2,
-        )
-    )
+    print(json.dumps(run_phase("3.1", wiki, slug, work, report_path=report_path), indent=2))
 
 
 if __name__ == "__main__":

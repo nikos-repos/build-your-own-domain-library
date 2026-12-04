@@ -12,9 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
-import sys
 from collections import Counter, defaultdict, deque
-from datetime import datetime, timezone
 from pathlib import Path
 from domain_library.common import pipeline_parser
 from typing import Any
@@ -29,39 +27,9 @@ from domain_library.verify_image_refs import verify as verify_image_refs
 RUNNER = "library_phase32_size_split.py"
 
 
-from domain_library.common import (  # shared plumbing — audit T10
-    extraction_root,
-    gate_path,
-    load_state,
-    read_json,
-    rel,
-    resolve_path,
-    state_path,
-    utc_now,
-    write_gate,
-    write_json,
-)
+from domain_library.common import extraction_root, read_json, rel, utc_now, write_json
 from domain_library import common as pipeline_common
-
-
-def write_state(wiki: Path, slug: str, status: str, current_phase: str, completed: list[str], gates: dict[str, str]) -> None:
-    pipeline_common.write_state(wiki, slug, status, current_phase, completed, gates, runner=RUNNER)
-
-
-def preflight_phase31(wiki: Path, slug: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    state = load_state(wiki, slug)
-    gate = gate_path(wiki, slug, "3.1")
-    if not gate.exists():
-        raise FileNotFoundError(f"Phase 3.1 gate not found: {gate}")
-    gate_data = read_json(gate)
-    if gate_data.get("status") != "PASS":
-        raise RuntimeError(f"Phase 3.1 gate is not PASS: {gate}")
-    completed = set(str(x) for x in state.get("completed_phases", []))
-    if "3.1" not in completed:
-        raise RuntimeError("pipeline-state.json does not mark Phase 3.1 complete")
-    if state.get("status") not in {"READY_FOR_3.2", "READY_FOR_3.3", "IN_PROGRESS"}:
-        raise RuntimeError(f"pipeline-state status is not ready for Phase 3.2: {state.get('status')}")
-    return state, gate_data
+from domain_library.phases import PhaseRun, run_phase
 
 
 def active_markdown_files(chapters_dir: Path) -> list[Path]:
@@ -415,18 +383,12 @@ def main() -> None:
     report_path = raw_root / "size-split-report.json"
     vision_report_path = raw_root / "vision-enrichment-report.json"
     source_report_path = raw_root / "source-index-report.json"
-    gates: dict[str, str] = {}
-    completed: list[str] = []
-    report: dict[str, Any] = {}
 
-    try:
+    def work(run: PhaseRun) -> dict[str, Any]:
         if args.max_lines <= 0:
             raise ValueError("--max-lines must be positive")
         if args.split_window < 0:
             raise ValueError("--split-window must be non-negative")
-        state, phase31_gate = preflight_phase31(wiki, slug)
-        gates.update({str(k): str(v) for k, v in state.get("gates", {}).items()})
-        completed = [str(x) for x in state.get("completed_phases", [])]
         if not chapters_dir.exists():
             raise FileNotFoundError(f"chapters directory not found: {chapters_dir}")
 
@@ -487,12 +449,12 @@ def main() -> None:
             }
             for unit in units_after
         ]
-        report = {
+        report = run.report = {
             "status": "PASS",
             "slug": slug,
             "generated_at": utc_now(),
             "generated_by": RUNNER,
-            "phase_3_1_gate": phase31_gate,
+            "phase_3_1_gate": run.previous_gate,
             "max_lines": args.max_lines,
             "overlap": 0,
             "split_window": args.split_window,
@@ -511,14 +473,11 @@ def main() -> None:
         }
         write_json(report_path, report)
 
-        phase32_gate = write_gate(
-            wiki,
-            slug,
+        gate = run.passed(
             "3.2",
-            "PASS",
             {
                 "report": rel(report_path, wiki),
-                "phase_3_1_gate": phase31_gate,
+                "phase_3_1_gate": run.previous_gate,
                 "max_lines": args.max_lines,
                 "overlap": 0,
                 "split_window": args.split_window,
@@ -528,47 +487,27 @@ def main() -> None:
                 "regenerated_prerequisites": bool(split_results),
             },
         )
-        gates["3.2"] = rel(phase32_gate, wiki)
-        if "3.2" not in completed:
-            completed.append("3.2")
-        write_state(wiki, slug, "READY_FOR_3.3", "3.2", completed, gates)
-    except Exception as exc:
-        if not report:
-            report = {
-                "status": "FAIL",
-                "slug": slug,
-                "generated_at": utc_now(),
-                "generated_by": RUNNER,
-                "max_lines": args.max_lines,
-                "overlap": 0,
-                "split_window": args.split_window,
-                "failures": [str(exc)],
-            }
-        else:
-            report["status"] = "FAIL"
-            report["failures"] = [str(exc)]
-        write_json(report_path, report)
-        fail_gate = write_gate(wiki, slug, "3.2", "FAIL", {"reason": str(exc), "report": rel(report_path, wiki)})
-        gates["3.2"] = rel(fail_gate, wiki)
-        write_state(wiki, slug, "FAILED", "3.2", completed, gates)
-        print(f"ERROR: {exc}", file=sys.stderr)
-        raise SystemExit(2)
+        return {
+            "status": "PASS",
+            "slug": slug,
+            "phase_3_2_gate": gate,
+            "report": rel(report_path, wiki),
+            "action": report["action"],
+            "pre_unit_count": report["pre_unit_count"],
+            "post_unit_count": report["post_unit_count"],
+            "split_count": report["split_count"],
+        }
 
-    print(
-        json.dumps(
-            {
-                "status": "PASS",
-                "slug": slug,
-                "phase_3_2_gate": gates["3.2"],
-                "report": rel(report_path, wiki),
-                "action": report["action"],
-                "pre_unit_count": report["pre_unit_count"],
-                "post_unit_count": report["post_unit_count"],
-                "split_count": report["split_count"],
-            },
-            indent=2,
-        )
-    )
+    # Written as the FAIL report when the run fails before building its own.
+    failure_report = {
+        "slug": slug,
+        "generated_at": utc_now(),
+        "generated_by": RUNNER,
+        "max_lines": args.max_lines,
+        "overlap": 0,
+        "split_window": args.split_window,
+    }
+    print(json.dumps(run_phase("3.2", wiki, slug, work, report_path=report_path, report=failure_report), indent=2))
 
 
 if __name__ == "__main__":

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from domain_library.common import pipeline_parser
 from typing import Any
@@ -19,41 +17,9 @@ from domain_library.chapter_format import (
 )
 from domain_library.blockid_validator import duplicate_suspects
 
-from domain_library.common import (  # shared plumbing — audit T10
-    extraction_root,
-    gate_path,
-    load_state,
-    read_json,
-    rel,
-    resolve_path,
-    state_path,
-    utc_now,
-    write_gate,
-    write_json,
-)
+from domain_library.common import read_json, rel, utc_now, write_json
 from domain_library import common as pipeline_common
-
-RUNNER = "library_phase23_blocks.py"
-
-
-def write_state(wiki: Path, slug: str, status: str, current_phase: str, completed: list[str], gates: dict[str, str]) -> None:
-    pipeline_common.write_state(wiki, slug, status, current_phase, completed, gates, runner=RUNNER)
-
-
-def preflight_phase22(wiki: Path, slug: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    state = load_state(wiki, slug)
-    gate = gate_path(wiki, slug, "2.2")
-    if not gate.exists():
-        raise FileNotFoundError(f"Phase 2.2 gate not found: {gate}")
-    gate_data = read_json(gate)
-    if gate_data.get("status") != "PASS":
-        raise RuntimeError(f"Phase 2.2 gate is not PASS: {gate}")
-    completed = set(str(x) for x in state.get("completed_phases", []))
-    if "2.2" not in completed:
-        raise RuntimeError("pipeline-state.json does not mark Phase 2.2 complete")
-    if state.get("status") not in {"READY_FOR_2.3", "READY_FOR_2.4", "IN_PROGRESS"}:
-        raise RuntimeError(f"pipeline-state status is not ready for Phase 2.3: {state.get('status')}")
-    return state, gate_data
+from domain_library.phases import PhaseRun, run_phase
 
 
 def manifest_chapter_paths(raw_root: Path, manifest: dict[str, Any]) -> list[Path]:
@@ -163,12 +129,7 @@ def main() -> None:
     manifest_path = raw_root / "manifest.json"
     report_path = raw_root / "block_annotator-report.json"
 
-    gates: dict[str, str] = {}
-    completed: list[str] = []
-    try:
-        state, phase22 = preflight_phase22(wiki, slug)
-        gates.update({str(k): str(v) for k, v in state.get("gates", {}).items()})
-        completed = [str(x) for x in state.get("completed_phases", [])]
+    def work(run: PhaseRun) -> dict[str, Any]:
         if not chapters_dir.exists():
             raise FileNotFoundError(f"chapters directory not found: {chapters_dir}")
         manifest, paths = validate_manifest_files(raw_root, chapters_dir, manifest_path, slug)
@@ -201,16 +162,13 @@ def main() -> None:
             "generated_at": utc_now(),
         }
         write_json(report_path, detailed_report)
-        phase23_gate = write_gate(
-            wiki,
-            slug,
+        gate = run.passed(
             "2.3",
-            "PASS",
             {
                 "chapters_dir": rel(chapters_dir, wiki),
                 "manifest": rel(manifest_path, wiki),
                 "report": rel(report_path, wiki),
-                "phase_2_2_gate": phase22,
+                "phase_2_2_gate": run.previous_gate,
                 "files": annotator_report["file_count"],
                 "total_added": annotator_report["total_added"],
                 "total_preserved": annotator_report["total_preserved"],
@@ -218,29 +176,15 @@ def main() -> None:
                 "unique_block_ids": validation["scan"]["unique_block_ids"],
             },
         )
-        gates["2.3"] = rel(phase23_gate, wiki)
-        if "2.3" not in completed:
-            completed.append("2.3")
-        write_state(wiki, slug, "READY_FOR_2.4", "2.3", completed, gates)
-    except Exception as exc:
-        fail_gate = write_gate(wiki, slug, "2.3", "FAIL", {"reason": str(exc)})
-        gates["2.3"] = rel(fail_gate, wiki)
-        write_state(wiki, slug, "FAILED", "2.3", completed, gates)
-        print(f"ERROR: {exc}", file=sys.stderr)
-        raise SystemExit(2)
+        return {
+            "status": "PASS",
+            "slug": slug,
+            "phase_2_3_gate": gate,
+            "report": rel(report_path, wiki),
+            "total_block_ids": annotator_report["total_block_ids"],
+        }
 
-    print(
-        json.dumps(
-            {
-                "status": "PASS",
-                "slug": slug,
-                "phase_2_3_gate": gates["2.3"],
-                "report": rel(report_path, wiki),
-                "total_block_ids": annotator_report["total_block_ids"],
-            },
-            indent=2,
-        )
-    )
+    print(json.dumps(run_phase("2.3", wiki, slug, work), indent=2))
 
 
 if __name__ == "__main__":
