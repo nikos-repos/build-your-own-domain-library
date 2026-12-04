@@ -50,7 +50,7 @@ path.
 Canonical default command:
 
 ```bash
-python3 library.py start \
+domain-library start \
   --slug "$SLUG" \
   --pdf "$PDF_PATH" \
   --title "$TITLE" \
@@ -116,7 +116,7 @@ If automatic detection under-splits or fails, write `raw/papers/$SLUG/chapter-bo
 }
 ```
 
-The runner fails fixed-size fallback, refuses to overwrite a non-empty `chapters/` unless `--force` is explicit, writes `manifest.json`, validates `extraction_units.py`, and records phase `2.1`/`2.2` gates.
+The runner fails fixed-size fallback, refuses to overwrite a non-empty `chapters/` unless `--force` is explicit, writes `manifest.json`, checks that chapter files match the manifest, and records phase `2.1`/`2.2` gates.
 
 Phase 2.3 is gated by:
 
@@ -219,7 +219,7 @@ Phase 3.4 specialist verification is gated by:
 domain-library run library_phase34_verify --slug "$SLUG"
 ```
 
-The runner requires Phase 3.3 `PASS` and verifies only the recorded recorded unit/lane outputs. Markdown outputs must exist, be non-empty, contain required lane sections, avoid placeholder/slop markers, cite only same-unit same-slug source-index block IDs, and pass evidence-hygiene checks: no `related_to::`, no bare block-evidence predicates without `#^`, no bracketed block IDs, and no malformed extra-bracket embeds. Schema JSON drafts under `_meta/extractions/$SLUG/schema/` must be exactly the files declared by dispatch and must pass `_meta/scripts/schemas/extraction_schema.py`. The runner writes `specialist-verification.json`, `schema-validation-report.json`, `_validation_passed`, and `pipeline-run-manifest.json`, then advances state to `READY_FOR_3.5`. `_validation_passed` is invalid if hand-written or stale; the runner removes stale markers on failure.
+The runner requires Phase 3.3 `PASS` and verifies only the recorded recorded unit/lane outputs. Markdown outputs must exist, be non-empty, contain required lane sections, avoid placeholder/slop markers, cite only same-unit same-slug source-index block IDs, and pass evidence-hygiene checks: no `related_to::`, no bare block-evidence predicates without `#^`, no bracketed block IDs, and no malformed extra-bracket embeds. Schema JSON drafts under `_meta/extractions/$SLUG/schema/` must be exactly the files declared by dispatch and must pass `domain_library/extraction_schema.py`. The runner writes `specialist-verification.json`, `schema-validation-report.json`, `_validation_passed`, and `pipeline-run-manifest.json`, then advances state to `READY_FOR_3.5`. `_validation_passed` is invalid if hand-written or stale; the runner removes stale markers on failure.
 
 For each schema JSON claim, Phase 3.4 requires
 `confidence: EXTRACTED|INFERRED|AMBIGUOUS`. An `EXTRACTED` claim must carry
@@ -270,6 +270,8 @@ domain-library run library_phase4_merge_score \
 ```
 
 Only the confirm step writes Phase 4 `PASS` and advances to `READY_FOR_5`. No concept can be silently discarded: the candidate markdown records clean candidates, all scored concepts, and LaTeX/artifact slugs removed by the filter, while the rationale packet records inclusion/exclusion reasons and evidence signals for every scored concept.
+
+A selection file that cannot be read, has the wrong shape, or names anything other than distinct clean candidates is a selection error: the Phase 4 gate and state stay `AWAITING_USER_CONFIRMATION`, `phase4-scoring-report.json` records the reason under `selection_error`, and the runner exits 2. Fix the selection file and run the confirm step again.
 
 ## Phase 5 — Page creation
 

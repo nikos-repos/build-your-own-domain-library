@@ -128,7 +128,7 @@ The raw response structure follows the GLM-OCR Layout Parsing API format and may
 ### Basic Text Extraction
 
 ```python
-from glm_ocr_cli import extract_text
+from domain_library.glm_ocr import extract_text
 
 result = extract_text("https://example.com/image.jpg")
 

@@ -45,11 +45,11 @@ phase.* If your intended command differs from its NEXT line, you are drifting. S
 Every phase runner follows the same shape:
 
 ```bash
-python3 _meta/scripts/library_phase<N>_<name>.py --slug "$SLUG" [--wiki "$WIKI"] [phase-specific flags]
+domain-library run library_phase<N>_<name> --slug "$SLUG" [--wiki "$WIKI"] [phase-specific flags]
 ```
 
-- Run from the library root; `--wiki` defaults to the repo root derived from
-  the script's location.
+- Run from the library root; `--wiki` defaults to `WIKI_PATH` or the library
+  root enclosing the current directory.
 - Exit 0 = gate PASS written. Exit 2 = gate FAIL written with the reason
   inside. Non-gate crash = bug; report it.
 - Full per-phase table with gates: `agents/orchestrator/skills/domain-library-ingest-pipeline/SKILL.md`
@@ -78,7 +78,7 @@ documented `--force` only when its overwrite behavior is explicitly intended.
 
 Before default PDF intake, build the pinned local sidecar with
 `(cd _meta/pdf-inspector-router && cargo build --locked --release)`, then run
-`domain-library doctor`. `python3 library.py start --slug "$SLUG" --pdf
+`domain-library doctor`. `domain-library start --slug "$SLUG" --pdf
 "$PDF_PATH"` defaults to `firecrawl-pdf-inspector`; the doctor verifies the
 sidecar revisions, full scan, and `ZHIPU_API_KEY`. The no-password sidecar rejects encrypted
 PDFs. The default is hybrid — local parse plus automatic GLM fallback — so

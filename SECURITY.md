@@ -14,7 +14,7 @@ repository owner.
 
 ## OCR endpoint and parser pinning
 
-`glm_ocr_cli.py` sends the API key only to the fixed official Zhipu endpoint.
+`domain_library/glm_ocr.py` sends the API key only to the fixed official Zhipu endpoint.
 The endpoint is deliberately not configurable, so a malicious config or
 environment variable cannot redirect your key to another host. The local half
 of the default hybrid parser is pinned to Firecrawl `pdf-inspector`
@@ -37,6 +37,10 @@ scan can be sent to Zhipu as GLM fallback; all other inspection stays local.
 limits a response to 50 MiB, and uses a 60-second timeout. This boundary
 prevents local-file redirects; it does not make remote content trustworthy.
 
+GLM fallback crop images download only over HTTPS from the provider's asset
+hosts. Redirects are followed manually and every hop is checked against the
+same host list, at most three hops; each image is written to a temporary file
+and renamed into place only after the size limit passes.
 
 ## Private source data
 

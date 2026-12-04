@@ -28,8 +28,8 @@ pip install --no-deps .
 cp .env.example .env
 (cd _meta/pdf-inspector-router && cargo build --locked --release)
 domain-library doctor
-python -m tests.library_pipeline_test_suite
-bash _meta/scripts/docs_drift_check.sh .
+python -m tests
+bash tests/docs_drift_check.sh .
 ```
 
 the default phase 1 parser is hybrid. the local firecrawl pdf inspector rust sidecar processes each page, then routes pages it cannot parse cleanly to glm-ocr. this limits paid ocr to fallback pages; most books use both engines.
@@ -37,7 +37,7 @@ the default phase 1 parser is hybrid. the local firecrawl pdf inspector rust sid
 start a pdf with:
 
 ```bash
-python3 library.py start --slug "$SLUG" --pdf "$PDF_PATH"
+domain-library start --slug "$SLUG" --pdf "$PDF_PATH"
 ```
 
 this command runs both parsers. no separate step enables glm fallback.
@@ -77,7 +77,7 @@ domain-library rerun --slug "$SLUG" --from 3.3 --yes
 domain-library next --slug "$SLUG"
 ```
 
-`rerun` marks only existing gates at and after the selected phase `STALE`, preserves each old gate under `previous`, and moves state back to that phase. it writes metadata only. for phase 2, an unchanged `book_fidelity.md` and optional `chapter-boundaries.json` produce `SKIP (unchanged)` instead of rewriting chapter artifacts. do not use a runner's `--force` unless its documented overwrite behavior is intended.
+`rerun` marks only existing gates at and after the selected phase `STALE`, preserves each old gate under `previous`, and moves state back to that phase. it writes metadata only, and refuses a phase whose predecessor has not passed. for phase 2, an unchanged `book_fidelity.md` and optional `chapter-boundaries.json`, with the chapters and manifest still intact, restore the `STALE` 2.1/2.2 gates to `PASS` instead of rewriting chapter artifacts. do not use a runner's `--force` unless its documented overwrite behavior is intended.
 
 ## domain library terms
 

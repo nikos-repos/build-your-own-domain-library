@@ -13,9 +13,9 @@ Keep changes small and prove the user-visible behavior they protect.
 5. Run the checks below before requesting review.
 
 ```bash
-python3 -m py_compile _meta/scripts/*.py
-python -m tests.library_pipeline_test_suite
-bash _meta/scripts/docs_drift_check.sh .
+python3 -m compileall -q domain_library
+python -m tests
+bash tests/docs_drift_check.sh .
 ```
 
 Changes to page contracts, evidence rules, gate conditions, dependency files,

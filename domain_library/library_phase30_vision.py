@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Domain Library Phase 3.0 gated vision-enrichment runner.
+
+This runner does not fabricate visual analysis. It creates/validates the
+orchestrator-owned per-unit enrichment logs that a human/vision-capable agent
+must fill when `VISION_*_NEEDED` markers exist. If no markers exist, it writes
+explicit PASS logs with a local image manifest and advances the pipeline.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from pathlib import Path
+from domain_library.common import pipeline_parser, rel, utc_now, validate_slug, write_json
+from typing import Any
+
+
+from domain_library.chapter_format import IMAGE_REF_RE, ExtractionUnit, block_pattern, discover_units, parse_image_ref
+from domain_library.verify_image_refs import verify as verify_image_refs
+
+VISION_MARKER_RE = re.compile(r"\b(?P<marker>VISION_[A-Z0-9_]+_NEEDED)\b")
+BLOCK_ID_RE = block_pattern()
+SECTION_RE = re.compile(r"^###\s+(?P<id>\S+)\s*$", re.MULTILINE)
+KEY_VALUE_RE = re.compile(r"^(?P<key>[A-Za-z_][A-Za-z0-9_-]*):\s*(?P<value>.*)$")
+
+
+from domain_library.phases import PhaseRun, run_phase
+
+
+def local_image_refs(chapter_path: Path) -> list[dict[str, Any]]:
+    refs: list[dict[str, Any]] = []
+    for line_no, line in enumerate(chapter_path.read_text(encoding="utf-8", errors="replace").splitlines(), start=1):
+        for match in IMAGE_REF_RE.finditer(line):
+            ref, local_path = parse_image_ref(match["ref"])
+            if local_path is None:
+                continue
+            target = chapter_path.parent / local_path
+            refs.append({"line": line_no, "ref": ref, "resolved": str(target), "exists": target.is_file()})
+    return refs
+
+
+def marker_id(unit_id: str, line_no: int, marker: str, ordinal: int) -> str:
+    return f"{unit_id}-L{line_no:04d}-{marker}-{ordinal}"
+
+
+def scan_unit_markers(unit: ExtractionUnit) -> list[dict[str, Any]]:
+    path = Path(unit.chapter_path)
+    markers: list[dict[str, Any]] = []
+    text = path.read_text(encoding="utf-8", errors="replace")
+    ordinal_by_line: dict[tuple[int, str], int] = {}
+    for line_no, line in enumerate(text.splitlines(), start=1):
+        block_match = BLOCK_ID_RE.search(line)
+        image_match = IMAGE_REF_RE.search(line)
+        for match in VISION_MARKER_RE.finditer(line):
+            marker = match.group("marker")
+            key = (line_no, marker)
+            ordinal_by_line[key] = ordinal_by_line.get(key, 0) + 1
+            markers.append(
+                {
+                    "id": marker_id(unit.unit_id, line_no, marker, ordinal_by_line[key]),
+                    "unit_id": unit.unit_id,
+                    "chapter_file": str(path),
+                    "line": line_no,
+                    "marker": marker,
+                    "block_id": block_match["id"] if block_match else "",
+                    "image_ref": parse_image_ref(image_match["ref"])[0] if image_match else "",
+                    "line_text": line.strip(),
+                }
+            )
+    return markers
+
+
+def output_dir_for(wiki: Path, slug: str, unit: ExtractionUnit) -> Path:
+    return wiki / "_meta" / "extractions" / slug / f"team-{unit.unit_id}"
+
+
+def enrichment_path(wiki: Path, slug: str, unit: ExtractionUnit) -> Path:
+    return output_dir_for(wiki, slug, unit) / "orchestrator-vision-enrichment.md"
+
+
+def render_log(slug: str, unit: ExtractionUnit, markers: list[dict[str, Any]], images: list[dict[str, Any]], *, status: str) -> str:
+    lines = [
+        f"# Orchestrator Vision Enrichment — {slug} / {unit.unit_id}",
+        "",
+        f"status: {status}",
+        f"slug: {slug}",
+        f"unit_id: {unit.unit_id}",
+        f"chapter_file: {unit.chapter_path}",
+        f"marker_count: {len(markers)}",
+        f"local_image_ref_count: {len(images)}",
+        f"generated_at: {utc_now()}",
+        "",
+        "## Local image refs",
+    ]
+    if images:
+        for item in images:
+            lines.append(f"- line {item['line']}: `{item['ref']}` -> `{item['resolved']}`")
+    else:
+        lines.append("- none")
+    lines.extend(["", "## Vision markers"])
+    if not markers:
+        lines.append("- none")
+    else:
+        for item in markers:
+            lines.extend(
+                [
+                    f"### {item['id']}",
+                    "status: unresolved",
+                    f"chapter: {item['chapter_file']}",
+                    f"line: {item['line']}",
+                    f"marker: {item['marker']}",
+                    f"block_id: {item['block_id']}",
+                    f"image_ref: {item['image_ref']}",
+                    "evidence: ",
+                    "patch: ",
+                    "",
+                ]
+            )
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def parse_marker_sections(text: str) -> dict[str, dict[str, str]]:
+    matches = list(SECTION_RE.finditer(text))
+    sections: dict[str, dict[str, str]] = {}
+    for idx, match in enumerate(matches):
+        start = match.end()
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(text)
+        body = text[start:end]
+        fields: dict[str, str] = {}
+        for raw in body.splitlines():
+            kv = KEY_VALUE_RE.match(raw.strip())
+            if kv:
+                fields[kv.group("key")] = kv.group("value").strip()
+        sections[match.group("id")] = fields
+    return sections
+
+
+def validate_existing_log(path: Path, markers: list[dict[str, Any]]) -> tuple[list[str], dict[str, Any]]:
+    if not path.exists():
+        return [f"missing enrichment log: {path}"], {"resolved": 0, "sections": 0}
+    text = path.read_text(encoding="utf-8", errors="replace")
+    sections = parse_marker_sections(text)
+    failures: list[str] = []
+    resolved = 0
+    for marker in markers:
+        fields = sections.get(marker["id"])
+        if not fields:
+            failures.append(f"missing section for marker {marker['id']}")
+            continue
+        if fields.get("status", "").lower() != "resolved":
+            failures.append(f"marker {marker['id']} status is not resolved")
+            continue
+        for key in ("chapter", "line", "marker", "block_id", "evidence", "patch"):
+            if not fields.get(key):
+                failures.append(f"marker {marker['id']} missing {key}")
+        if fields.get("marker") != marker["marker"]:
+            failures.append(f"marker {marker['id']} marker type mismatch")
+        resolved += 1
+    return failures, {"resolved": resolved, "sections": len(sections)}
+
+
+def ensure_log(path: Path, slug: str, unit: ExtractionUnit, markers: list[dict[str, Any]], images: list[dict[str, Any]], *, status: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if markers and path.exists():
+        return
+    path.write_text(render_log(slug, unit, markers, images, status=status), encoding="utf-8")
+
+
+def parse_args() -> argparse.Namespace:
+    ap = pipeline_parser("Run Domain Library Phase 3.0 hard vision-enrichment gate")
+    ap.add_argument("--slug", required=True)
+    return ap.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    wiki = args.wiki
+    slug = validate_slug(args.slug)
+    raw_root = wiki / "raw" / "papers" / slug
+    chapters_dir = raw_root / "chapters"
+    report_path = raw_root / "vision-enrichment-report.json"
+
+    def work(run: PhaseRun) -> dict[str, Any]:
+        if not chapters_dir.exists():
+            raise FileNotFoundError(f"chapters directory not found: {chapters_dir}")
+        image_check = verify_image_refs(chapters_dir, forbid_remote=True)
+        if image_check["missing"] or image_check["remote_refs"]:
+            raise RuntimeError(f"Phase 3.0 requires clean local images; image check failed: {image_check}")
+
+        units = discover_units(chapters_dir, slug)
+        if not units:
+            raise RuntimeError(f"no extraction units discovered in {chapters_dir}")
+
+        unit_reports: list[dict[str, Any]] = []
+        all_failures: list[str] = []
+        total_markers = 0
+        total_resolved = 0
+        total_images = 0
+        for unit in units:
+            markers = scan_unit_markers(unit)
+            images = local_image_refs(Path(unit.chapter_path))
+            total_markers += len(markers)
+            total_images += len(images)
+            path = enrichment_path(wiki, slug, unit)
+            if not markers:
+                ensure_log(path, slug, unit, markers, images, status="pass")
+                resolved_meta = {"resolved": 0, "sections": 0}
+                failures: list[str] = []
+            else:
+                ensure_log(path, slug, unit, markers, images, status="pending")
+                failures, resolved_meta = validate_existing_log(path, markers)
+                total_resolved += resolved_meta["resolved"]
+                all_failures.extend(f"{unit.unit_id}: {failure}" for failure in failures)
+            unit_reports.append(
+                {
+                    "unit_id": unit.unit_id,
+                    "chapter_file": unit.chapter_path,
+                    "output": rel(path, wiki),
+                    "marker_count": len(markers),
+                    "resolved_markers": resolved_meta["resolved"],
+                    "local_image_refs": len(images),
+                    "markers": markers,
+                    "failures": failures,
+                }
+            )
+
+        report = run.report = {
+            "status": "FAIL" if all_failures else "PASS",
+            "slug": slug,
+            "generated_at": utc_now(),
+            "phase_2_4_gate": run.previous_gate,
+            "unit_count": len(units),
+            "marker_count": total_markers,
+            "resolved_markers": total_resolved,
+            "local_image_refs": total_images,
+            "image_check": image_check,
+            "units": unit_reports,
+            "failures": all_failures,
+        }
+        write_json(report_path, report)
+        if all_failures:
+            raise RuntimeError("; ".join(all_failures[:10]))
+
+        gate = run.passed(
+            "3.0",
+            {
+                "report": rel(report_path, wiki),
+                "phase_2_4_gate": run.previous_gate,
+                "unit_count": len(units),
+                "marker_count": total_markers,
+                "resolved_markers": total_resolved,
+                "local_image_refs": total_images,
+            },
+        )
+        return {
+            "status": "PASS",
+            "slug": slug,
+            "phase_3_0_gate": gate,
+            "report": rel(report_path, wiki),
+            "marker_count": total_markers,
+            "resolved_markers": total_resolved,
+            "unit_count": len(units),
+        }
+
+    print(json.dumps(run_phase("3.0", wiki, slug, work, report_path=report_path), indent=2))
+
+
+if __name__ == "__main__":
+    main()

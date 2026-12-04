@@ -1,10 +1,10 @@
 # Deterministic indexing contract
 
-Phase 3.1 is implemented by `_meta/scripts/library_phase31_source_index.py`.
+Phase 3.1 is implemented by `domain_library/library_phase31_source_index.py`.
 This reference explains its current contract; the runner remains the source of
 truth.
 
-Run it only when `python3 library.py next --slug "$SLUG"` reports
+Run it only when `domain-library next --slug "$SLUG"` reports
 `READY_FOR_3.1`:
 
 ```bash
@@ -53,13 +53,13 @@ one of the six names below.
 The exact patterns and word thresholds live beside `classify()` in
 `library_phase31_source_index.py`. Change them there, then update this page and
 the table-driven classifier regression in
-`tests/library_pipeline_test_suite.py` in the same commit.
+`tests/test_chapters.py` in the same commit.
 
 ## Verification
 
 ```bash
-python -m tests.library_pipeline_test_suite
-python3 library.py next --slug "$SLUG"
+python -m tests
+domain-library next --slug "$SLUG"
 ```
 
 For a real run, inspect `source-index-report.json`: `status` must be `PASS`,

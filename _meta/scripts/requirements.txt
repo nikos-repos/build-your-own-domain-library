@@ -1,4 +1,0 @@
-pydantic==2.12.5
-pypdf==5.9.0
-PyYAML==6.0.2
-requests==2.32.4

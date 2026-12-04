@@ -25,5 +25,5 @@ jobs:
         run: domain-library --help
         working-directory: /tmp
       - run: domain-library doctor --no-secrets
-      - run: python -m tests.library_pipeline_test_suite
-      - run: bash _meta/scripts/docs_drift_check.sh .
+      - run: python -m tests
+      - run: bash tests/docs_drift_check.sh .

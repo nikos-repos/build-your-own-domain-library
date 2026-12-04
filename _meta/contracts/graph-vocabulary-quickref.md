@@ -72,6 +72,16 @@ Only these predicates are currently declared for Library pages.
 | `derived_from::`   | A concept page was developed from another source or page. Usually compiler/synthesis-stage.          |
 | `extracted_from::` | A claim, quote, candidate concept, or extraction is pulled directly from a source document or block. |
 
+### Evidence
+
+| Predicate         | Use when                                                         |
+| ----------------- | ---------------------------------------------------------------- |
+| `defined_by::`    | A source block gives the concept's definition.                   |
+| `formulated_by::` | A source block gives the concept's equation, formula, or model.  |
+| `warned_by::`     | A source block gives a caveat, limitation, or risk.              |
+
+Evidence predicates target a block, like `extracted_from::`, and follow the evidence-link rules below.
+
 ### Structural
 
 | Predicate           | Use when                                                                   |
@@ -99,6 +109,12 @@ Only these predicates are currently declared for Library pages.
 | `use_for::`     | A scenario or concept is intended for a future use case.         |
 | `signaled_by::` | A scenario would be confirmed by an observable development.      |
 
+### Fallback
+
+| Predicate      | Use when                                                                                         |
+| -------------- | ------------------------------------------------------------------------------------------------ |
+| `relates_to::` | Last resort when no declared predicate names the relationship. Always add an annotation that does. |
+
 ## Evidence-link rules
 
 Every block embed and block link must resolve in Obsidian. The target is the vault-absolute path of the chapter file that owns the block, without the `.md` extension.
@@ -124,20 +140,16 @@ Do not use undeclared predicates, including:
 
 - `abstracted_from::`
 - `calibrated_by::`
-- `defined_by::`
-- `formulated_by::`
 - `illustrated_by::`
 - `implements::`
 - `related_to::`
-- `relates_to::`
-- `warned_by::`
 
-If no declared predicate fits, do not invent a synonym. Record the uncertainty in prose for the compiler agent.
+If no declared predicate fits, use `relates_to::` with an annotation or record the uncertainty in prose for the compiler agent. Never invent a synonym.
 
 ## Worker rules
 
 1. Preserve source-grounded evidence.
-2. Use `extracted_from::` for direct source-block provenance.
+2. Use `extracted_from::` for direct source-block provenance. Do not use `derived_from::` on first-pass extraction pages; it belongs to later synthesis.
 3. Use only declared PAGE_SCHEMA / VOCABULARY_GUIDE predicates when proposing candidate relations.
 4. Do not use final page classification predicates unless explicitly assigned.
 5. Do not create final `## Relations` sections unless explicitly assigned.
@@ -145,3 +157,4 @@ If no declared predicate fits, do not invent a synonym. Record the uncertainty i
 7. Never present paraphrase as quotation.
 8. Every substantive extraction claim should cite same-slug block evidence.
 9. When content is absent from the assigned source range, say so explicitly instead of fabricating replacement content.
+10. Prefer a specific declared predicate over `relates_to::`.

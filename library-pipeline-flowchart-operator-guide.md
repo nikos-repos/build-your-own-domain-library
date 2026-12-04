@@ -1,8 +1,8 @@
 # Domain-Library Pipeline Flowchart / Operator Guide
 
-This document showcases the runnable, gate-controlled pipeline in `_meta/scripts/`.
+This document showcases the runnable, gate-controlled pipeline in `domain_library/`.
 
-Run `python3 library.py next --slug <slug>` before and after each phase. It reads the state and gate files and gives the next action.
+Run `domain-library next --slug <slug>` before and after each phase. It reads the state and gate files and gives the next action.
 
 The configured lane set, output filenames, and required sections all are borne of `_meta/config/domain.json`; do not hard-code example lane names in a run. 
 
@@ -15,9 +15,13 @@ canonical command for the selected phase. `--yes` is required; it never deletes
 files.
 
 Phase 2 records SHA-256 fingerprints for `book_fidelity.md` and the active
-`chapter-boundaries.json`, when present. A repeated invocation with matching
-inputs prints `SKIP (unchanged)` before it touches state, gates, manifests, or
-chapters. This is distinct from `--force`, which retains its documented
+`chapter-boundaries.json`, when present. Once state has moved past Phase 2, a
+repeated invocation with matching inputs and an intact chapters directory and
+manifest prints `SKIP (unchanged)` before it touches state, gates, manifests, or
+chapters. While state still waits on Phase 2 (for example after
+`domain-library rerun --from 2.1` or `--from 2.2`), the same match restores the
+2.1/2.2 gates to `PASS` and advances state to `READY_FOR_2.3` without
+re-splitting. This is distinct from `--force`, which retains its documented
 overwrite behavior.
 
 Specialist JSON claims use `EXTRACTED`, `INFERRED`, or `AMBIGUOUS` confidence.
@@ -47,10 +51,10 @@ verifies its binary provenance and literal `full` scan, and rejects encrypted
 PDFs in no-password mode, including empty-password files. Start with:
 
 ```bash
-python3 library.py start --slug "$SLUG" --pdf "$PDF_PATH"
+domain-library start --slug "$SLUG" --pdf "$PDF_PATH"
 ```
 
-Use `python3 library.py start --slug "$SLUG" --pdf "$PDF_PATH" --parser glm-ocr`
+Use `domain-library start --slug "$SLUG" --pdf "$PDF_PATH" --parser glm-ocr`
 to send every page to GLM instead. Budget `ZHIPU_API_KEY` for the default path
 too: it is required whenever inspection selects fallback pages, which is the
 normal case. Those selected 1-indexed source pages
@@ -90,7 +94,7 @@ graph TD
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0 — Orientation                  | Read `_meta/contracts/PAGE_SCHEMA.md`, `_meta/contracts/VOCABULARY_GUIDE.md`, `index.md`, and `log.md`; validate the configured lanes in `_meta/config/domain.json`; ensure `.gitignore` protects local secrets and transient files.                                                                                                                                                   | Ready to start.              | Operator context; no phase gate.                                                                                                                                                                                                        |
 | URL ingest — optional            | `domain-library run library_add URL [--slug "$SLUG"]`. arXiv and `.pdf` URLs download to `raw/dropbox/<slug>.pdf` and print the exact Phase 1 command. HTML requires `pip install -e '.[web]'`, writes `raw/articles/<slug>/article.md`, skips OCR, and creates one Phase 2.1 chapter boundary. | PDF: ready to start; HTML: `READY_FOR_2.1` | PDF at `raw/dropbox/<slug>.pdf`, or HTML article plus `book_fidelity.md`, one-unit `chapter-boundaries.json`, and PASS `phase-1`/`phase-1.5` gates with `SKIPPED_NON_PDF`. |
-| 1 + 1.5 — parser, quality gate, and fidelity | `python3 library.py start --slug "$SLUG" --pdf "$PDF_PATH" [--title "$TITLE" --author "$AUTHOR"]` defaults to the hybrid parser: the pinned local Firecrawl sidecar plus automatic GLM-OCR fallback for pages it cannot parse cleanly. Append `--parser glm-ocr` to send every page to OCR instead. | `READY_FOR_2.1` | Legacy-location `glmocr_output/combined.json`, `book.md`, local GLM fallback image assets, `phase-1-parse-quality.json`, `book_fidelity.md`, and PASS Phase 1/1.5 gates. The normalized artifact preserves page engine/provenance and exact source-page fallback mapping; fidelity accounting is not a claim of parse accuracy. |
+| 1 + 1.5 — parser, quality gate, and fidelity | `domain-library start --slug "$SLUG" --pdf "$PDF_PATH" [--title "$TITLE" --author "$AUTHOR"]` defaults to the hybrid parser: the pinned local Firecrawl sidecar plus automatic GLM-OCR fallback for pages it cannot parse cleanly. Append `--parser glm-ocr` to send every page to OCR instead. | `READY_FOR_2.1` | Legacy-location `glmocr_output/combined.json`, `book.md`, local GLM fallback image assets, `phase-1-parse-quality.json`, `book_fidelity.md`, and PASS Phase 1/1.5 gates. The normalized artifact preserves page engine/provenance and exact source-page fallback mapping; fidelity accounting is not a claim of parse accuracy. |
 | 2.1 + 2.2 — Boundaries and units | `domain-library run library_phase2_chapters --slug "$SLUG"`                                                                                                                                                                                                                                                                                      | `READY_FOR_2.3`              | `chapter-boundaries.json` when manual TOC boundaries are needed, `chapters/*.md`, `manifest.json`, `phase-2.1.json`, and `phase-2.2.json`. Fixed-size fallback chunks fail the canonical gate; the one runner writes both gates.        |
 | 2.3 — Block IDs                  | `domain-library run library_phase23_blocks --slug "$SLUG"`                                                                                                                                                                                                                                                                                       | `READY_FOR_2.4`              | Same-slug inline block IDs, `block_annotator-report.json` with advisory `duplicate_suspects`, and `phase-2.3.json`.                                                                                                                       |
 | 2.4 — Images                     | `domain-library run library_phase24_images --slug "$SLUG"`                                                                                                                                                                                                                                                                                       | `READY_FOR_3.0`              | Rebased `chapters/images/`, `image-refs-report.json`, and `phase-2.4.json`. Remote and data URLs are rejected.                                                                                                                          |
