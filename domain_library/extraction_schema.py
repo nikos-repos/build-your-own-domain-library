@@ -69,7 +69,7 @@ class EntityMention(BaseModel):
 class Concept(BaseModel):
     slug: str = Field(..., pattern=r"^[a-z0-9-]+$", min_length=3)
     name: str = Field(..., min_length=3)
-    definitions: List[Definition] = Field(default_factory=list)
+    definitions: List[Definition] = Field(default_factory=list, validate_default=True)
     examples: List[str] = Field(default_factory=list)
     warnings: List[str] = Field(default_factory=list)
     formulas: List[Formula] = Field(default_factory=list)
