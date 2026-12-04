@@ -44,7 +44,6 @@ def load_runtime_dependencies(wiki: Path) -> None:
     PdfReader = PdfReader_mod
     PdfWriter = PdfWriter_mod
 
-SCRIPT_DIR = Path(__file__).resolve().parent
 DEFAULT_WIKI = Path(os.environ.get("WIKI_PATH", default_wiki()))
 DEFAULT_GLM_CLI = Path(
     os.environ.get(
@@ -737,7 +736,8 @@ def run_fidelity_reconstructor(
 ) -> subprocess.CompletedProcess[str]:
     cmd = [
         sys.executable,
-        str(SCRIPT_DIR / "fidelity_reconstructor.py"),
+        "-m",
+        "_meta.scripts.fidelity_reconstructor",
         "--slug",
         slug,
         "--input",
