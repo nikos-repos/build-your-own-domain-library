@@ -88,42 +88,31 @@ def _escape_pipe(text: str) -> str:
 
 
 def _normalize_cells(rows: list[TableRow]) -> list[list[str]]:
-    """Normalize rows to same column count, expanding colspan/rowspan."""
-    if not rows:
-        return []
+    """Normalize rows to the same column count, expanding colspan/rowspan.
 
-    # First pass: determine max columns
-    max_cols = max(
-        sum(cell["colspan"] for cell in row.cells) for row in rows
-    ) if rows else 0
-
-    # Expand rowspan: build a grid
-    grid = [[""] * max_cols for _ in range(len(rows))]
-    occupied = [[False] * max_cols for _ in range(len(rows))]
-
+    @cc [label:product] ocr-table-preserve-cells
+    An OCR span may shift later cells right, but it must not discard them.
+    """
+    grid: list[list[str]] = []
+    occupied_until: list[int] = []
     for r_idx, row in enumerate(rows):
-        c_idx = 0
+        values: list[str] = []
         for cell in row.cells:
-            # Skip occupied cells
-            while c_idx < max_cols and occupied[r_idx][c_idx]:
-                c_idx += 1
-            if c_idx >= max_cols:
-                break
+            start = len(values)
+            width = cell["colspan"]
+            for column in range(start, len(occupied_until)):
+                if occupied_until[column] > r_idx:
+                    start = column + 1
+                elif column + 1 == start + width:
+                    break
+            end = start + width
+            occupied_until[start:end] = [r_idx + cell["rowspan"]] * width
+            values.extend([""] * (end - len(values)))
+            values[start] = _escape_pipe(cell["text"])
+        grid.append(values)
 
-            text = _escape_pipe(cell["text"])
-
-            # Fill the cell and any rowspan/colspan targets
-            for dr in range(cell["rowspan"]):
-                for dc in range(cell["colspan"]):
-                    tr = r_idx + dr
-                    tc = c_idx + dc
-                    if tr < len(grid) and tc < max_cols:
-                        if not occupied[tr][tc]:
-                            grid[tr][tc] = text if (dr == 0 and dc == 0) else ""
-                            occupied[tr][tc] = True
-
-            c_idx += cell["colspan"]
-
+    for values in grid:
+        values.extend([""] * (len(occupied_until) - len(values)))
     return grid
 
 
@@ -155,12 +144,11 @@ def convert_html_table(html_str: str) -> str:
         return ""
 
     # Determine column widths for alignment
-    col_count = len(grid[0]) if grid else 0
+    col_count = len(grid[0])
     col_widths = [3] * col_count
     for row in grid:
         for i, cell in enumerate(row):
-            if i < col_count:
-                col_widths[i] = max(col_widths[i], len(cell))
+            col_widths[i] = max(col_widths[i], len(cell))
 
     # Cap column widths at 40 chars
     col_widths = [min(w, 40) for w in col_widths]
@@ -178,9 +166,6 @@ def convert_html_table(html_str: str) -> str:
 
     # Data rows
     for row in grid[1:]:
-        # Pad row if short
-        while len(row) < col_count:
-            row.append("")
         cells = [row[i].ljust(col_widths[i]) for i in range(col_count)]
         lines.append("| " + " | ".join(cells) + " |")
 
