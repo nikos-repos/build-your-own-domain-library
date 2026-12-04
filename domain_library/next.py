@@ -25,45 +25,7 @@ import sys
 from pathlib import Path
 
 from domain_library.common import pipeline_parser, validate_slug
-
-# status written by each runner -> (next owner, exact next command template)
-# Command strings mirror agents/orchestrator/skills/domain-library-ingest-pipeline/SKILL.md ("Active
-# command table"); if you change a runner's CLI, update both in one change.
-NEXT = {
-    "READY_FOR_2": "domain-library run library_phase2_chapters --slug {slug}",
-    "READY_FOR_2.1": "domain-library run library_phase2_chapters --slug {slug}",
-    "READY_FOR_2.2": "domain-library run library_phase2_chapters --slug {slug}",
-    "READY_FOR_2.3": "domain-library run library_phase23_blocks --slug {slug}",
-    "READY_FOR_2.4": "domain-library run library_phase24_images --slug {slug}",
-    "READY_FOR_3.0": "domain-library run library_phase30_vision --slug {slug}",
-    "READY_FOR_3.1": "domain-library run library_phase31_source_index --slug {slug}",
-    "READY_FOR_3.2": "domain-library run library_phase32_size_split --slug {slug}",
-    "READY_FOR_3.3": (
-        "domain-library run library_phase33_dispatch --slug {slug} --prepare\n"
-        "  then: dispatch specialist agents per agents/orchestrator/skills/domain-library-ingest-pipeline/references/specialist-dispatch-protocol.md\n"
-        "  then: domain-library run library_phase33_dispatch --slug {slug} --record "
-        "--dispatch-result _meta/extractions/{slug}/dispatch-result.json"
-    ),
-    "READY_FOR_3.4": "domain-library run library_phase34_verify --slug {slug}",
-    "READY_FOR_3.5": "domain-library run library_phase35_presentations --slug {slug}",
-    "READY_FOR_4": "domain-library run library_phase4_merge_score --slug {slug} --prepare",
-    "AWAITING_USER_CONFIRMATION": (
-        "HUMAN GATE — do not automate past this point.\n"
-        "  1. Present _meta/extractions/{slug}/concept-selection-candidates.md and\n"
-        "     concept-selection-rationale-packet.md to the library owner.\n"
-        "  2. Write their choices to _meta/extractions/{slug}/phase4-user-selection.json\n"
-        "     as {{\"confirmed_slugs\": [...]}}.\n"
-        "  3. domain-library run library_phase4_merge_score --slug {slug} --confirm "
-        "--selection _meta/extractions/{slug}/phase4-user-selection.json"
-    ),
-    "READY_FOR_5": "domain-library run library_phase5_pages --slug {slug}",
-    "READY_FOR_POST": (
-        "domain-library run library_audit --slug {slug} --wiki . "
-        "--report _meta/reports/audit-{slug}.json"
-    ),
-    "DONE": "Nothing. Ingest complete for this slug.",
-    "LEGACY_FROZEN": "Nothing. This slug is frozen pre-gate legacy content; do not run phase runners on it.",
-}
+from domain_library.phases import PHASE_BY_READY, STATUS_GUIDANCE
 
 GATE_READY_STATUSES = {"PASS", "AWAITING_USER_CONFIRMATION", "STALE"}
 
@@ -152,22 +114,13 @@ def inspect(wiki: Path, slug: str) -> dict:
     if bad and status not in ("FAILED", "IN_PROGRESS"):
         out["drift"].append(f"non-PASS gate(s) {bad} under a ready status — a phase failed after state advanced")
 
-    if status in ("READY_FOR_1", "READY_FOR_1.5"):
+    phase = PHASE_BY_READY.get(status)
+    if phase and phase.id in ("1", "1.5"):
         out["next"] = phase_one_rerun_command(root, slug)
-    elif status in NEXT:
-        out["next"] = NEXT[status].format(slug=slug)
-    elif status == "FAILED":
-        out["next"] = (
-            f"BLOCKED. Read gates/phase-{state.get('current_phase')}.json and the phase report for the "
-            "failure detail, fix the cause, and rerun that phase runner. "
-            "Never edit gate/state files by hand."
-        )
-    elif status == "IN_PROGRESS":
-        out["next"] = (
-            "A runner is mid-flight or crashed. If no process is running, read the newest gate/report "
-            "JSON to see how far it got, then rerun the current phase runner (they are idempotent "
-            "up to their overwrite latches). Do not skip ahead."
-        )
+    elif phase:
+        out["next"] = f"domain-library run {phase.runner} --slug {slug}" + phase.next_args.format(slug=slug)
+    elif status in STATUS_GUIDANCE:
+        out["next"] = STATUS_GUIDANCE[status].format(slug=slug, phase=state.get("current_phase"))
     else:
         out["drift"].append(f"unknown status {status!r} — not in the canonical state machine")
     return out

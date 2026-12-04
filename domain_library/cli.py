@@ -15,8 +15,7 @@ from domain_library.paths import default_wiki
 from domain_library.common import configured_lanes, gate_path, load_domain_config, load_state, read_json, validate_slug, write_gate, write_state
 from domain_library.firecrawl_pdf_inspector import LOPDF_REVISION, PDF_INSPECTOR_REVISION, PDF_INSPECTOR_SCAN_STRATEGY, pdf_inspector_router_binary
 from domain_library.library_phase33_dispatch import agent_profile_dir, validate_agent_profiles
-
-PHASE_ORDER = ("1", "1.5", "2.1", "2.2", "2.3", "2.4", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "4", "5", "post")
+from domain_library.phases import PHASE_IDS, PHASES
 
 PDF_INSPECTOR_PARSER = "firecrawl-pdf-inspector"
 GLM_OCR_PARSER = "glm-ocr"
@@ -201,8 +200,9 @@ def rerun(args: argparse.Namespace) -> int:
     root = checkout()
     phase = args.from_phase
     state = load_state(root, slug)
+    start = PHASE_IDS.index(phase)
     gates = {str(key): str(value) for key, value in (state.get("gates") or {}).items()}
-    for stale_phase in PHASE_ORDER[PHASE_ORDER.index(phase):]:
+    for stale_phase in PHASE_IDS[start:]:
         path = gate_path(root, slug, stale_phase)
         if not path.exists():
             continue
@@ -210,8 +210,8 @@ def rerun(args: argparse.Namespace) -> int:
         gate = write_gate(root, slug, stale_phase, "STALE", {"previous": previous})
         gates[stale_phase] = str(gate.relative_to(root))
 
-    completed = [item for item in state.get("completed_phases", []) if str(item) in PHASE_ORDER[:PHASE_ORDER.index(phase)]]
-    status = "READY_FOR_POST" if phase == "post" else f"READY_FOR_{phase}"
+    completed = [item for item in state.get("completed_phases", []) if str(item) in PHASE_IDS[:start]]
+    status = PHASES[start].ready
     write_state(root, slug, status, phase, [str(item) for item in completed], gates, runner="domain-library rerun")
     print(json.dumps({"status": status, "slug": slug, "from": phase}))
     return 0
@@ -252,7 +252,7 @@ def parser() -> argparse.ArgumentParser:
     p.set_defaults(func=restart)
     p = sub.add_parser("rerun", help="mark one phase and later gates stale without deleting artifacts")
     p.add_argument("--slug", required=True)
-    p.add_argument("--from", dest="from_phase", choices=PHASE_ORDER, required=True)
+    p.add_argument("--from", dest="from_phase", choices=PHASE_IDS, required=True)
     p.add_argument("--yes", action="store_true")
     p.set_defaults(func=rerun)
     return ap
