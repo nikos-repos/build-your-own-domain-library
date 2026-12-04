@@ -29,7 +29,9 @@ class Phase:
     runner: str  # module under domain_library that runs the phase
     ready: str  # pipeline-state status that admits the phase
     next_args: str = ""  # appended to `domain-library run <runner> --slug <slug>` by `next`; may use {slug}
-    rerun_args: str = ""  # replaces next_args while the phase's own gate is STALE from `domain-library rerun`
+    # While the phase's own gate is STALE from `domain-library rerun`, `next` renders the first of these
+    # whose {fields} the superseded gate record (or the report it names) supplies, instead of next_args.
+    rerun_args: tuple[str, ...] = ()
 
 
 # The commands mirror agents/orchestrator/skills/domain-library-ingest-pipeline/SKILL.md
@@ -52,10 +54,17 @@ PHASES = (
         "  then: dispatch specialist agents per agents/orchestrator/skills/domain-library-ingest-pipeline/references/specialist-dispatch-protocol.md\n"
         "  then: domain-library run library_phase33_dispatch --slug {slug} --record "
         "--dispatch-result _meta/extractions/{slug}/dispatch-result.json",
-        " --record --dispatch-result _meta/extractions/{slug}/dispatch-result.json\n"
-        "  re-records the existing dispatch result and specialist outputs; Phase 3.4 re-verifies them.\n"
-        "  To dispatch the specialists again instead: domain-library run library_phase33_dispatch --slug {slug} "
-        "--prepare --allow-existing-outputs, then dispatch and --record as usual.",
+        (
+            " --record --dispatch-result {dispatch_result}\n"
+            "  re-records the recorded dispatch result and specialist outputs; Phase 3.4 re-verifies them.\n"
+            "  To dispatch the specialists again instead: domain-library run library_phase33_dispatch --slug {slug} "
+            "--prepare --allow-existing-outputs, then dispatch and --record as usual.",
+            " --prepare --allow-existing-outputs\n"
+            "  (no recorded dispatch result to re-record) then: dispatch specialist agents per "
+            "agents/orchestrator/skills/domain-library-ingest-pipeline/references/specialist-dispatch-protocol.md\n"
+            "  then: domain-library run library_phase33_dispatch --slug {slug} --record "
+            "--dispatch-result _meta/extractions/{slug}/dispatch-result.json",
+        ),
     ),
     Phase("3.4", "library_phase34_verify", "READY_FOR_3.4"),
     Phase("3.5", "library_phase35_presentations", "READY_FOR_3.5"),

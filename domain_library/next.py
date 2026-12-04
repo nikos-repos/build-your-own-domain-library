@@ -22,11 +22,32 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import string
 import sys
 from pathlib import Path
 
-from domain_library.common import pipeline_parser, read_json, validate_slug
+from domain_library.common import pipeline_parser, read_json, resolve_path, validate_slug
 from domain_library.phases import PHASE_BY_READY, STATUS_GUIDANCE, rerun_record
+
+
+def template_fields(template: str) -> set[str]:
+    return {field for _text, field, _spec, _conversion in string.Formatter().parse(template) if field}
+
+
+def recorded_values(wiki: Path, gate_file: Path) -> dict[str, str]:
+    """Shell-quoted scalar fields of the record a STALE gate superseded, falling back to the report it names."""
+    try:
+        record = rerun_record(read_json(gate_file))
+        report_ref = record.get("report")
+        report = read_json(resolve_path(report_ref, wiki)) if isinstance(report_ref, str) and report_ref else {}
+    except (OSError, ValueError):
+        return {}
+    fields = {**report, **record}
+    return {
+        key: shlex.quote(str(value))
+        for key, value in fields.items()
+        if isinstance(value, (str, int, float)) and not isinstance(value, bool) and value != ""
+    }
 
 
 def expected_gate_status(gate_status: object, gate_phase: str, status: str, current_phase: str) -> bool:
@@ -139,9 +160,13 @@ def inspect(wiki: Path, slug: str) -> dict:
     if phase and phase.id in ("1", "1.5"):
         out["next"] = phase_one_rerun_command(root, slug)
     elif phase:
-        stale = phase.rerun_args and on_disk.get(phase.id, {}).get("status") == "STALE"
-        args = phase.rerun_args if stale else phase.next_args
-        out["next"] = f"domain-library run {phase.runner} --slug {slug}" + args.format(slug=slug)
+        template = phase.next_args
+        values = {"slug": slug}
+        if phase.rerun_args and on_disk.get(phase.id, {}).get("status") == "STALE":
+            recorded = {**recorded_values(wiki, on_disk[phase.id]["path"]), **values}
+            template = next(t for t in phase.rerun_args if all(f in recorded for f in template_fields(t)))
+            values = recorded
+        out["next"] = f"domain-library run {phase.runner} --slug {slug}" + template.format_map(values)
     elif isinstance(status, str) and status in STATUS_GUIDANCE:
         out["next"] = STATUS_GUIDANCE[status].format(slug=slug, phase=current_phase)
     else:

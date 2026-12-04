@@ -554,6 +554,7 @@ def record(args: argparse.Namespace) -> dict[str, Any]:
             {
                 "report": rel(report_path(wiki, slug), wiki),
                 "phase_3_2_gate": run.previous_gate,
+                "dispatch_result": rel(dispatch_result_path, wiki),
                 "dispatch_model": payload.get("dispatch_model"),
                 "unit_count": payload.get("unit_count"),
                 "lane_count": payload.get("lane_count"),
