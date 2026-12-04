@@ -900,6 +900,7 @@ def main() -> None:
         chunks = make_chunks(reader, chunks_dir, args.max_pages, args.max_bytes)
         print(f"PDF pages: {page_count}; chunks: {len(chunks)}", flush=True)
         for chunk_idx, start_page, end_page, chunk_pdf in chunks:
+            expected_pages = end_page - start_page + 1
             api_called = False
             out_json = glm_root / f"chunk-{chunk_idx:03d}-pages-{start_page:04d}-{end_page:04d}.json"
             if args.force or not valid_ocr_result(out_json):
@@ -934,7 +935,7 @@ def main() -> None:
                     model,
                     tokens_in=tokens_in,
                     tokens_out=tokens_out,
-                    pages=end_page - start_page + 1,
+                    pages=expected_pages,
                 )
             urls = collect_image_urls(data)
             url_map, assets, asset_failures = download_assets(urls, images_dir, args.download_timeout, args.max_asset_bytes)
@@ -952,9 +953,21 @@ def main() -> None:
                 )
                 break
             normalized = normalize_image_refs(data, url_map)
+            pages = layout_pages(normalized)
+            if len(pages) != expected_pages:
+                failures.append(
+                    {
+                        "chunk_index": chunk_idx,
+                        "start_page": start_page,
+                        "end_page": end_page,
+                        "pdf": str(chunk_pdf),
+                        "json": str(out_json),
+                        "reason": f"GLM-OCR expected {expected_pages} pages, received {len(pages)}",
+                    }
+                )
+                break
             write_json(out_json, normalized)
             text = result_text(normalized)
-            pages = layout_pages(normalized)
             if text.strip():
                 all_text.append(f"\n\n<!-- GLM-OCR chunk {chunk_idx:03d}; pages {start_page}-{end_page} -->\n\n{text}")
             all_pages.extend(pages)
