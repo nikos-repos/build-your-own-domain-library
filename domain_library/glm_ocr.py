@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GLM-OCR CLI.
+"""GLM-OCR provider adapter and CLI.
 
 Command-line interface for the GLM-OCR vision model. In Domain Library this
 direct API serves the fallback half of the default hybrid parser — the pages
@@ -14,32 +14,23 @@ Usage:
 
 import argparse
 import base64
+import hashlib
 import io
 import json
 import logging
 import mimetypes
 import os
+import re
 import sys
+import tempfile
+import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import unquote, urljoin, urlparse
 
 from domain_library.paths import default_wiki
 from domain_library.common import record_cost
-
-try:
-    import requests
-except ImportError:
-    print(
-        "Error: Missing dependency 'requests'. Install with: pip install -r requirements.lock",
-        file=sys.stderr,
-    )
-    sys.exit(2)
-
-# Fix Windows console encoding
-if sys.platform == "win32":
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
-    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +41,12 @@ logger = logging.getLogger(__name__)
 DEFAULT_TIMEOUT = 60  # seconds
 API_GUIDE_URL = "https://open.bigmodel.cn/usercenter/apikeys"
 DEFAULT_API_URL = "https://open.bigmodel.cn/api/paas/v4/layout_parsing"
+DEFAULT_MAX_ASSET_BYTES = 25 * 1024 * 1024
+MAX_ASSET_REDIRECTS = 3
+ASSET_HOST_SUFFIXES = ("bigmodel.cn", "bigmodel.com", "ufileos.com")
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
+IMAGE_URL_RE = re.compile(r"https?://[^\s\"'<>)]*", re.IGNORECASE)
+IMAGE_LABELS = {"image", "chart", "seal", "figure"}
 
 # =============================================================================
 # Environment
@@ -182,6 +179,8 @@ def _make_api_request(api_url: str, api_key: str, payload: dict) -> dict:
     Raises:
         RuntimeError: On API errors
     """
+    import requests
+
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
     timeout = float(os.getenv("GLM_OCR_TIMEOUT", str(DEFAULT_TIMEOUT)))
@@ -234,24 +233,259 @@ def _make_api_request(api_url: str, api_key: str, payload: dict) -> dict:
     return result
 
 
+# =============================================================================
+# Response Handling
+# =============================================================================
+
+
+def result_text(result: dict[str, Any]) -> str:
+    text = result.get("text")
+    if isinstance(text, str) and text.strip():
+        return text
+    raw = result.get("result")
+    if isinstance(raw, dict):
+        md = raw.get("md_results") or raw.get("markdown")
+        if isinstance(md, str) and md.strip():
+            return md
+    return ""
+
+
+def layout_pages(result: dict[str, Any]) -> list[list[dict[str, Any]]]:
+    details = result.get("layout_details")
+    raw = result.get("result")
+    if details is None and isinstance(raw, dict):
+        details = raw.get("layout_details")
+    if not isinstance(details, list) or not details:
+        return []
+    if isinstance(details[0], dict):
+        return [details]  # one flat page/region list
+    if isinstance(details[0], list):
+        return [page for page in details if isinstance(page, list)]
+    return []
+
+
+def _usage_tokens(result: dict[str, Any]) -> tuple[int | None, int | None]:
+    usage = result.get("usage")
+    if not isinstance(usage, dict):
+        return None, None
+    tokens_in = usage.get("prompt_tokens", usage.get("input_tokens"))
+    tokens_out = usage.get("completion_tokens", usage.get("output_tokens"))
+    return (
+        int(tokens_in) if isinstance(tokens_in, (int, float)) else None,
+        int(tokens_out) if isinstance(tokens_out, (int, float)) else None,
+    )
+
+
+def ocr_usage(data: dict[str, Any]) -> tuple[int | None, int | None, str]:
+    raw = data.get("result")
+    if not isinstance(raw, dict):
+        raw = data
+    tokens_in, tokens_out = _usage_tokens(raw)
+    model = str(raw.get("model") or data.get("model") or "glm-ocr")
+    return tokens_in, tokens_out, model
+
+
 def record_response_cost(result: dict[str, Any], model: str, options: dict[str, Any]) -> None:
     wiki = options.get("ledger_wiki")
     slug = options.get("ledger_slug")
     if not wiki or not slug:
         return
-    usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
-    tokens_in = usage.get("prompt_tokens", usage.get("input_tokens"))
-    tokens_out = usage.get("completion_tokens", usage.get("output_tokens"))
+    tokens_in, tokens_out = _usage_tokens(result)
     record_cost(
         Path(str(wiki)),
         str(slug),
         str(options.get("ledger_phase", "1")),
         "glm-ocr-api",
         model,
-        tokens_in=int(tokens_in) if isinstance(tokens_in, (int, float)) else None,
-        tokens_out=int(tokens_out) if isinstance(tokens_out, (int, float)) else None,
+        tokens_in=tokens_in,
+        tokens_out=tokens_out,
         pages=int(options["ledger_pages"]) if isinstance(options.get("ledger_pages"), (int, float)) else None,
     )
+
+
+def is_image_url(value: str) -> bool:
+    if not isinstance(value, str) or not value.lower().startswith(("http://", "https://")):
+        return False
+    low = value.lower()
+    parsed = urlparse(value)
+    path = unquote(parsed.path).lower()
+    suffix = Path(path).suffix
+    return (
+        suffix in IMAGE_EXTENSIONS
+        or "ocr/crop" in path
+        or "ocr%2fcrop" in low
+        or "/crop/" in path
+        or "maas-watermark" in parsed.netloc.lower()
+    )
+
+
+def image_urls_in_string(value: str) -> list[str]:
+    urls: list[str] = []
+    for match in IMAGE_URL_RE.finditer(value):
+        url = match.group(0).rstrip("'\".,;)")
+        if is_image_url(url):
+            urls.append(url)
+    return urls
+
+
+def collect_image_urls(obj: Any) -> set[str]:
+    urls: set[str] = set()
+    if isinstance(obj, str):
+        urls.update(image_urls_in_string(obj))
+    elif isinstance(obj, dict):
+        for value in obj.values():
+            urls.update(collect_image_urls(value))
+    elif isinstance(obj, list):
+        for item in obj:
+            urls.update(collect_image_urls(item))
+    return urls
+
+
+def first_image_source(region: dict[str, Any]) -> str:
+    for key in ("image_path", "source_url", "file_url", "url", "content"):
+        value = region.get(key)
+        if isinstance(value, str):
+            if is_image_url(value):
+                return value
+            urls = image_urls_in_string(value)
+            if urls:
+                return urls[0]
+    return ""
+
+
+def is_image_region(obj: dict[str, Any]) -> bool:
+    label = str(obj.get("label", "")).lower()
+    native = str(obj.get("native_label", "")).lower()
+    return label in IMAGE_LABELS or native in IMAGE_LABELS or bool(first_image_source(obj))
+
+
+def image_extension(url: str) -> str:
+    suffix = Path(unquote(urlparse(url).path)).suffix.lower()
+    return suffix if suffix in IMAGE_EXTENSIONS else ".png"
+
+
+def asset_name(url: str) -> str:
+    digest = hashlib.sha1(url.encode("utf-8")).hexdigest()[:16]
+    return f"crop-{digest}{image_extension(url)}"
+
+
+def validate_asset_url(url: str) -> None:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    # A backslash can make the HTTP client's authority differ from urlparse's.
+    if parsed.scheme != "https" or "\\" in parsed.netloc or not any(
+        host == suffix or host.endswith(f".{suffix}") for suffix in ASSET_HOST_SUFFIXES
+    ):
+        raise ValueError(f"crop URL must use HTTPS on an allowed provider host: {url}")
+
+
+@contextmanager
+def _open_asset_response(url: str, timeout: float):
+    """Open a crop response without letting the HTTP client follow redirects.
+
+    @cc [label:security] phase1-crop-redirects
+    Each network hop, including relative redirects, stays on HTTPS provider hosts.
+    """
+    import requests
+
+    for redirects in range(MAX_ASSET_REDIRECTS + 1):
+        validate_asset_url(url)
+        with requests.get(url, stream=True, timeout=timeout, allow_redirects=False) as resp:
+            if not resp.is_redirect:
+                yield resp
+                return
+            if redirects == MAX_ASSET_REDIRECTS:
+                raise RuntimeError(f"crop URL exceeds {MAX_ASSET_REDIRECTS} redirects")
+            url = urljoin(resp.url, resp.headers["Location"])
+
+
+def download_assets(urls: set[str], images_dir: Path, timeout: float, max_bytes: int = DEFAULT_MAX_ASSET_BYTES, retries: int = 3) -> tuple[dict[str, str], list[dict[str, Any]], list[dict[str, str]]]:
+    images_dir.mkdir(parents=True, exist_ok=True)
+    url_map: dict[str, str] = {}
+    records: list[dict[str, Any]] = []
+    failures: list[dict[str, str]] = []
+    for url in sorted(urls):
+        name = asset_name(url)
+        target = images_dir / name
+        local_ref = f"imgs/{name}"
+        url_map[url] = local_ref
+        status = "cached"
+        if not target.exists() or target.stat().st_size == 0:
+            status = "downloaded"
+            error = ""
+            for attempt in range(retries):
+                try:
+                    with _open_asset_response(url, timeout) as resp:
+                        if resp.status_code == 429 or 500 <= resp.status_code < 600:
+                            raise RuntimeError(f"transient HTTP {resp.status_code}")
+                        if resp.status_code != 200:
+                            raise RuntimeError(f"HTTP {resp.status_code}")
+                        content_type = resp.headers.get("Content-Type", "").split(";", 1)[0].lower()
+                        if not content_type.startswith("image/"):
+                            raise RuntimeError(f"unexpected content type {content_type!r}")
+                        total = 0
+                        temp_path = None
+                        try:
+                            with tempfile.NamedTemporaryFile(dir=images_dir, prefix=f".{name}.", delete=False) as fh:
+                                temp_path = Path(fh.name)
+                                for chunk in resp.iter_content(chunk_size=64 * 1024):
+                                    if not chunk:
+                                        continue
+                                    total += len(chunk)
+                                    if total > max_bytes:
+                                        raise RuntimeError(f"asset exceeds {max_bytes} bytes")
+                                    fh.write(chunk)
+                            if total:
+                                temp_path.replace(target)
+                                temp_path = None
+                        finally:
+                            if temp_path is not None:
+                                temp_path.unlink(missing_ok=True)
+                    error = ""
+                    break
+                except Exception as exc:
+                    error = str(exc)
+                    if attempt + 1 < retries:
+                        time.sleep(2 ** attempt)
+            if error:
+                failures.append({"url": url, "error": error})
+                continue
+        if not target.exists() or target.stat().st_size == 0:
+            failures.append({"url": url, "error": "download produced empty file"})
+            continue
+        records.append({"url": url, "path": local_ref, "bytes": target.stat().st_size, "status": status})
+    return url_map, records, failures
+
+
+def replace_image_urls(value: str, url_map: dict[str, str]) -> str:
+    out = value
+    for url, local in url_map.items():
+        out = out.replace(url, local)
+    return out
+
+
+def normalize_image_refs(obj: Any, url_map: dict[str, str]) -> Any:
+    if isinstance(obj, str):
+        return replace_image_urls(obj, url_map)
+    if isinstance(obj, list):
+        return [normalize_image_refs(item, url_map) for item in obj]
+    if not isinstance(obj, dict):
+        return obj
+
+    source = first_image_source(obj)
+    image_region = is_image_region(obj)
+    normalized: dict[str, Any] = {}
+    for key, value in obj.items():
+        if key == "source_url":
+            normalized[key] = value
+        elif image_region and key == "content" and isinstance(value, str) and source and value.strip() == source:
+            normalized[key] = ""
+        else:
+            normalized[key] = normalize_image_refs(value, url_map)
+    if image_region and source:
+        normalized.setdefault("source_url", source)
+        normalized["image_path"] = url_map.get(source, normalized.get("image_path", source))
+    return normalized
 
 
 # =============================================================================
@@ -393,6 +627,20 @@ def _error(code: str, message: str, source: str) -> dict:
 
 
 def main():
+    try:
+        import requests
+    except ImportError:
+        print(
+            "Error: Missing dependency 'requests'. Install with: pip install -r requirements.lock",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+
+    # Fix Windows console encoding for the standalone CLI.
+    if sys.platform == "win32":
+        sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+        sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
+
     parser = argparse.ArgumentParser(
         description="GLM-OCR - Extract text from images and PDFs",
         formatter_class=argparse.RawDescriptionHelpFormatter,

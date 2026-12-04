@@ -436,8 +436,8 @@ def test_firecrawl_sidecar_normalizes_ordered_pages_and_preserves_glm_regions(tm
 
 
 def test_firecrawl_sidecar_rejects_invalid_contracts_and_keeps_glm_normalization(tmp: Path) -> None:
+    from domain_library import glm_ocr
     from domain_library.firecrawl_pdf_inspector import FirecrawlInspectorError, decode_inspection_json
-    from domain_library import library_phase1_ocr as phase1
 
     cases = {
         "bad pdf-inspector revision": lambda value: value.__setitem__("pdf_inspector_revision", "wrong"),
@@ -466,6 +466,6 @@ def test_firecrawl_sidecar_rejects_invalid_contracts_and_keeps_glm_normalization
         raise AssertionError("malformed sidecar JSON accepted")
 
     glm = {"layout_details": [[{"label": "figure", "content": "https://cdn.bigmodel.cn/crop.png"}]]}
-    assert phase1.layout_pages(glm) == glm["layout_details"]
-    normalized = phase1.normalize_image_refs(glm, {"https://cdn.bigmodel.cn/crop.png": "imgs/crop.png"})
+    assert glm_ocr.layout_pages(glm) == glm["layout_details"]
+    normalized = glm_ocr.normalize_image_refs(glm, {"https://cdn.bigmodel.cn/crop.png": "imgs/crop.png"})
     assert normalized["layout_details"][0][0]["image_path"] == "imgs/crop.png"

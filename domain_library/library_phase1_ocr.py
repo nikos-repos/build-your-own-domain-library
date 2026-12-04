@@ -10,29 +10,25 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import re
 import shutil
 import subprocess
 import sys
-import tempfile
-import time
-from contextlib import contextmanager
 from pathlib import Path
-from domain_library.common import pipeline_parser, record_cost, rel, utc_now, validate_slug, write_json
 from typing import Any
-from urllib.parse import unquote, urljoin, urlparse
 
+from domain_library import glm_ocr
+from domain_library.common import pipeline_parser, record_cost, rel, utc_now, validate_slug, write_json
 from domain_library.firecrawl_pdf_inspector import PDF_INSPECTOR_SCAN_STRATEGY, inspect_pdf, validate_inspection
+from domain_library.phases import PhaseRun, run_phase
 
-requests = None
 PdfReader = None
 PdfWriter = None
 
 
-def load_runtime_dependencies(wiki: Path) -> None:
-    global requests, PdfReader, PdfWriter
+def load_runtime_dependencies() -> None:
+    global PdfReader, PdfWriter
     try:
-        import requests as requests_mod
+        import requests
     except ImportError:  # pragma: no cover - exercised by operator environment
         print("ERROR: requests is required for GLM-OCR crop download", file=sys.stderr)
         raise SystemExit(2)
@@ -41,67 +37,18 @@ def load_runtime_dependencies(wiki: Path) -> None:
     except ImportError:  # pragma: no cover - exercised by operator environment
         print("ERROR: pypdf is required for Phase 1 PDF chunking. Install it before running Phase 1.", file=sys.stderr)
         raise SystemExit(2)
-    requests = requests_mod
     PdfReader = PdfReader_mod
     PdfWriter = PdfWriter_mod
 
 DEFAULT_MAX_BYTES = 45 * 1024 * 1024
 DEFAULT_MAX_PAGES = 100
-DEFAULT_MAX_ASSET_BYTES = 25 * 1024 * 1024
-MAX_ASSET_REDIRECTS = 3
-ASSET_HOST_SUFFIXES = ("bigmodel.cn", "bigmodel.com", "ufileos.com")
-IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
-IMAGE_URL_RE = re.compile(r"https?://[^\s\"'<>)]*", re.IGNORECASE)
-IMAGE_LABELS = {"image", "chart", "seal", "figure"}
 
 PDF_INSPECTOR_PARSER = "firecrawl-pdf-inspector"
 GLM_OCR_PARSER = "glm-ocr"
 
 
-from domain_library.phases import PhaseRun, run_phase
-
-
 def load_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
-
-
-def result_text(result: dict[str, Any]) -> str:
-    text = result.get("text")
-    if isinstance(text, str) and text.strip():
-        return text
-    raw = result.get("result")
-    if isinstance(raw, dict):
-        md = raw.get("md_results") or raw.get("markdown")
-        if isinstance(md, str) and md.strip():
-            return md
-    return ""
-
-
-def ocr_usage(data: dict[str, Any]) -> tuple[int | None, int | None, str]:
-    raw = data.get("result") if isinstance(data.get("result"), dict) else data
-    usage = raw.get("usage") if isinstance(raw, dict) and isinstance(raw.get("usage"), dict) else {}
-    tokens_in = usage.get("prompt_tokens", usage.get("input_tokens"))
-    tokens_out = usage.get("completion_tokens", usage.get("output_tokens"))
-    model = str(raw.get("model") or data.get("model") or "glm-ocr") if isinstance(raw, dict) else "glm-ocr"
-    return (
-        int(tokens_in) if isinstance(tokens_in, (int, float)) else None,
-        int(tokens_out) if isinstance(tokens_out, (int, float)) else None,
-        model,
-    )
-
-
-def layout_pages(result: dict[str, Any]) -> list[list[dict[str, Any]]]:
-    details = result.get("layout_details")
-    raw = result.get("result")
-    if details is None and isinstance(raw, dict):
-        details = raw.get("layout_details")
-    if not isinstance(details, list) or not details:
-        return []
-    if isinstance(details[0], dict):
-        return [details]  # one flat page/region list
-    if isinstance(details[0], list):
-        return [page for page in details if isinstance(page, list)]
-    return []
 
 
 def valid_ocr_result(path: Path) -> bool:
@@ -113,7 +60,7 @@ def valid_ocr_result(path: Path) -> bool:
         return False
     if not isinstance(data, dict) or data.get("ok") is not True:
         return False
-    return bool(result_text(data).strip() or layout_pages(data))
+    return bool(glm_ocr.result_text(data).strip() or glm_ocr.layout_pages(data))
 
 
 def write_range(reader: PdfReader, start0: int, end0: int, path: Path) -> None:
@@ -165,158 +112,6 @@ def make_chunks(reader: PdfReader, chunks_dir: Path, max_pages: int, max_bytes: 
     return chunks
 
 
-def is_image_url(value: str) -> bool:
-    if not isinstance(value, str) or not value.lower().startswith(("http://", "https://")):
-        return False
-    low = value.lower()
-    parsed = urlparse(value)
-    path = unquote(parsed.path).lower()
-    suffix = Path(path).suffix
-    return (
-        suffix in IMAGE_EXTENSIONS
-        or "ocr/crop" in path
-        or "ocr%2fcrop" in low
-        or "/crop/" in path
-        or "maas-watermark" in parsed.netloc.lower()
-    )
-
-
-def image_urls_in_string(value: str) -> list[str]:
-    urls: list[str] = []
-    for match in IMAGE_URL_RE.finditer(value):
-        url = match.group(0).rstrip("'\".,;)")
-        if is_image_url(url):
-            urls.append(url)
-    return urls
-
-
-def collect_image_urls(obj: Any) -> set[str]:
-    urls: set[str] = set()
-    if isinstance(obj, str):
-        urls.update(image_urls_in_string(obj))
-    elif isinstance(obj, dict):
-        for value in obj.values():
-            urls.update(collect_image_urls(value))
-    elif isinstance(obj, list):
-        for item in obj:
-            urls.update(collect_image_urls(item))
-    return urls
-
-
-def first_image_source(region: dict[str, Any]) -> str:
-    for key in ("image_path", "source_url", "file_url", "url", "content"):
-        value = region.get(key)
-        if isinstance(value, str):
-            if is_image_url(value):
-                return value
-            urls = image_urls_in_string(value)
-            if urls:
-                return urls[0]
-    return ""
-
-
-def is_image_region(obj: dict[str, Any]) -> bool:
-    label = str(obj.get("label", "")).lower()
-    native = str(obj.get("native_label", "")).lower()
-    return label in IMAGE_LABELS or native in IMAGE_LABELS or bool(first_image_source(obj))
-
-
-def image_extension(url: str) -> str:
-    suffix = Path(unquote(urlparse(url).path)).suffix.lower()
-    return suffix if suffix in IMAGE_EXTENSIONS else ".png"
-
-
-def asset_name(url: str) -> str:
-    digest = hashlib.sha1(url.encode("utf-8")).hexdigest()[:16]
-    return f"crop-{digest}{image_extension(url)}"
-
-
-def validate_asset_url(url: str) -> None:
-    parsed = urlparse(url)
-    host = (parsed.hostname or "").lower()
-    # A backslash can make the HTTP client's authority differ from urlparse's.
-    if parsed.scheme != "https" or "\\" in parsed.netloc or not any(
-        host == suffix or host.endswith(f".{suffix}") for suffix in ASSET_HOST_SUFFIXES
-    ):
-        raise ValueError(f"crop URL must use HTTPS on an allowed provider host: {url}")
-
-
-@contextmanager
-def _open_asset_response(url: str, timeout: float):
-    """Open a crop response without letting the HTTP client follow redirects.
-
-    @cc [label:security] phase1-crop-redirects
-    Each network hop, including relative redirects, stays on HTTPS provider hosts.
-    """
-    for redirects in range(MAX_ASSET_REDIRECTS + 1):
-        validate_asset_url(url)
-        with requests.get(url, stream=True, timeout=timeout, allow_redirects=False) as resp:
-            if not resp.is_redirect:
-                yield resp
-                return
-            if redirects == MAX_ASSET_REDIRECTS:
-                raise RuntimeError(f"crop URL exceeds {MAX_ASSET_REDIRECTS} redirects")
-            url = urljoin(resp.url, resp.headers["Location"])
-
-
-def download_assets(urls: set[str], images_dir: Path, timeout: float, max_bytes: int = DEFAULT_MAX_ASSET_BYTES, retries: int = 3) -> tuple[dict[str, str], list[dict[str, Any]], list[dict[str, str]]]:
-    images_dir.mkdir(parents=True, exist_ok=True)
-    url_map: dict[str, str] = {}
-    records: list[dict[str, Any]] = []
-    failures: list[dict[str, str]] = []
-    for url in sorted(urls):
-        name = asset_name(url)
-        target = images_dir / name
-        local_ref = f"imgs/{name}"
-        url_map[url] = local_ref
-        status = "cached"
-        if not target.exists() or target.stat().st_size == 0:
-            status = "downloaded"
-            error = ""
-            for attempt in range(retries):
-                try:
-                    with _open_asset_response(url, timeout) as resp:
-                        if resp.status_code == 429 or 500 <= resp.status_code < 600:
-                            raise RuntimeError(f"transient HTTP {resp.status_code}")
-                        if resp.status_code != 200:
-                            raise RuntimeError(f"HTTP {resp.status_code}")
-                        content_type = resp.headers.get("Content-Type", "").split(";", 1)[0].lower()
-                        if not content_type.startswith("image/"):
-                            raise RuntimeError(f"unexpected content type {content_type!r}")
-                        total = 0
-                        temp_path = None
-                        try:
-                            with tempfile.NamedTemporaryFile(dir=images_dir, prefix=f".{name}.", delete=False) as fh:
-                                temp_path = Path(fh.name)
-                                for chunk in resp.iter_content(chunk_size=64 * 1024):
-                                    if not chunk:
-                                        continue
-                                    total += len(chunk)
-                                    if total > max_bytes:
-                                        raise RuntimeError(f"asset exceeds {max_bytes} bytes")
-                                    fh.write(chunk)
-                            if total:
-                                temp_path.replace(target)
-                                temp_path = None
-                        finally:
-                            if temp_path is not None:
-                                temp_path.unlink(missing_ok=True)
-                    error = ""
-                    break
-                except Exception as exc:
-                    error = str(exc)
-                    if attempt + 1 < retries:
-                        time.sleep(2 ** attempt)
-            if error:
-                failures.append({"url": url, "error": error})
-                continue
-        if not target.exists() or target.stat().st_size == 0:
-            failures.append({"url": url, "error": "download produced empty file"})
-            continue
-        records.append({"url": url, "path": local_ref, "bytes": target.stat().st_size, "status": status})
-    return url_map, records, failures
-
-
 def file_identity(path: Path) -> tuple[str, int]:
     digest = hashlib.sha256()
     size = 0
@@ -336,37 +131,6 @@ def enforce_source_identity(raw_root: Path, slug: str, source_hash: str) -> Path
     elif raw_root.exists() and any(raw_root.iterdir()):
         raise RuntimeError(f"slug {slug!r} has pre-manifest artifacts; restart it explicitly before ingesting")
     return manifest
-
-
-def replace_image_urls(value: str, url_map: dict[str, str]) -> str:
-    out = value
-    for url, local in url_map.items():
-        out = out.replace(url, local)
-    return out
-
-
-def normalize_image_refs(obj: Any, url_map: dict[str, str]) -> Any:
-    if isinstance(obj, str):
-        return replace_image_urls(obj, url_map)
-    if isinstance(obj, list):
-        return [normalize_image_refs(item, url_map) for item in obj]
-    if not isinstance(obj, dict):
-        return obj
-
-    source = first_image_source(obj)
-    image_region = is_image_region(obj)
-    normalized: dict[str, Any] = {}
-    for key, value in obj.items():
-        if key == "source_url":
-            normalized[key] = value
-        elif image_region and key == "content" and isinstance(value, str) and source and value.strip() == source:
-            normalized[key] = ""
-        else:
-            normalized[key] = normalize_image_refs(value, url_map)
-    if image_region and source:
-        normalized.setdefault("source_url", source)
-        normalized["image_path"] = url_map.get(source, normalized.get("image_path", source))
-    return normalized
 
 
 def plan_firecrawl_normalization(inspection: dict[str, Any]) -> dict[str, Any]:
@@ -574,7 +338,7 @@ def fallback_page_markdown(regions: list[dict[str, Any]]) -> str:
             parts.append(content.strip())
             continue
         image_path = region.get("image_path")
-        if is_image_region(region) and isinstance(image_path, str) and image_path.startswith("imgs/"):
+        if glm_ocr.is_image_region(region) and isinstance(image_path, str) and image_path.startswith("imgs/"):
             parts.append(f"![]({image_path})")
     markdown = "\n\n".join(parts).strip()
     if not markdown:
@@ -600,7 +364,7 @@ def require_fallback_image_assets(
     for source_page, regions in fallback_layouts.items():
         if "image_xobject" not in reasons_by_page.get(source_page, []):
             continue
-        image_regions = [region for region in regions if is_image_region(region)]
+        image_regions = [region for region in regions if glm_ocr.is_image_region(region)]
         if not image_regions:
             raise ValueError(f"image fallback page {source_page} has no GLM image region")
         for region in image_regions:
@@ -655,7 +419,7 @@ def run_firecrawl_fallback_glm(
                 raise RuntimeError(f"GLM fallback failed for source pages {source_pages}")
         data = load_json(out_json)
         if api_called:
-            tokens_in, tokens_out, model = ocr_usage(data)
+            tokens_in, tokens_out, model = glm_ocr.ocr_usage(data)
             record_cost(
                 wiki,
                 slug,
@@ -667,13 +431,13 @@ def run_firecrawl_fallback_glm(
                 pages=len(source_pages),
             )
         map_fallback_response_pages(data, source_pages)
-        urls = collect_image_urls(data)
-        url_map, downloaded, asset_failures = download_assets(
+        urls = glm_ocr.collect_image_urls(data)
+        url_map, downloaded, asset_failures = glm_ocr.download_assets(
             urls, images_dir, download_timeout, max_asset_bytes
         )
         if asset_failures:
             raise ValueError(f"GLM fallback crop-image download failed for source pages {source_pages}: {asset_failures}")
-        normalized = normalize_image_refs(data, url_map)
+        normalized = glm_ocr.normalize_image_refs(data, url_map)
         mapped = map_fallback_response_pages(normalized, source_pages)
         require_fallback_image_assets(plan, mapped, images_dir)
         for source_page, regions in mapped.items():
@@ -787,7 +551,7 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--max-pages", type=_positive_int, default=DEFAULT_MAX_PAGES)
     ap.add_argument("--max-bytes", type=_positive_int, default=DEFAULT_MAX_BYTES)
     ap.add_argument("--download-timeout", type=float, default=30.0)
-    ap.add_argument("--max-asset-bytes", type=int, default=DEFAULT_MAX_ASSET_BYTES)
+    ap.add_argument("--max-asset-bytes", type=int, default=glm_ocr.DEFAULT_MAX_ASSET_BYTES)
     ap.add_argument("--min-fidelity", type=float, default=0.95)
     return ap.parse_args()
 
@@ -800,7 +564,7 @@ def main() -> None:
     if not pdf.exists():
         raise SystemExit(f"source PDF not found: {pdf}")
     raw_root = wiki / "raw" / "papers" / slug
-    load_runtime_dependencies(wiki)
+    load_runtime_dependencies()
 
     # Identity refusals change nothing: the slug's artifacts belong to another source.
     source_hash, source_bytes = file_identity(pdf)
@@ -944,7 +708,11 @@ def intake(
             out_json = glm_root / f"chunk-{chunk_idx:03d}-pages-{start_page:04d}-{end_page:04d}.json"
             # A cached response is reused only when it covers every page of its chunk: a short
             # response was rejected below, so reusing it would fail the same way on every retry.
-            cached = not args.force and valid_ocr_result(out_json) and len(layout_pages(load_json(out_json))) == expected_pages
+            cached = (
+                not args.force
+                and valid_ocr_result(out_json)
+                and len(glm_ocr.layout_pages(load_json(out_json))) == expected_pages
+            )
             if not cached:
                 if out_json.exists():
                     out_json.unlink()
@@ -968,7 +736,7 @@ def intake(
 
             data = load_json(out_json)
             if api_called:
-                tokens_in, tokens_out, model = ocr_usage(data)
+                tokens_in, tokens_out, model = glm_ocr.ocr_usage(data)
                 record_cost(
                     wiki,
                     slug,
@@ -979,8 +747,10 @@ def intake(
                     tokens_out=tokens_out,
                     pages=expected_pages,
                 )
-            urls = collect_image_urls(data)
-            url_map, assets, asset_failures = download_assets(urls, images_dir, args.download_timeout, args.max_asset_bytes)
+            urls = glm_ocr.collect_image_urls(data)
+            url_map, assets, asset_failures = glm_ocr.download_assets(
+                urls, images_dir, args.download_timeout, args.max_asset_bytes
+            )
             if asset_failures:
                 failures.append(
                     {
@@ -994,8 +764,8 @@ def intake(
                     }
                 )
                 break
-            normalized = normalize_image_refs(data, url_map)
-            pages = layout_pages(normalized)
+            normalized = glm_ocr.normalize_image_refs(data, url_map)
+            pages = glm_ocr.layout_pages(normalized)
             if len(pages) != expected_pages:
                 failures.append(
                     {
@@ -1009,7 +779,7 @@ def intake(
                 )
                 break
             write_json(out_json, normalized)
-            text = result_text(normalized)
+            text = glm_ocr.result_text(normalized)
             if text.strip():
                 all_text.append(f"\n\n<!-- GLM-OCR chunk {chunk_idx:03d}; pages {start_page}-{end_page} -->\n\n{text}")
             all_pages.extend(pages)
