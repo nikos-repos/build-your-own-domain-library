@@ -37,6 +37,10 @@ scan can be sent to Zhipu as GLM fallback; all other inspection stays local.
 limits a response to 50 MiB, and uses a 60-second timeout. This boundary
 prevents local-file redirects; it does not make remote content trustworthy.
 
+GLM fallback crop images download only over HTTPS from the provider's asset
+hosts. Redirects are followed manually and every hop is checked against the
+same host list, at most three hops; each image is written to a temporary file
+and renamed into place only after the size limit passes.
 
 ## Private source data
 
