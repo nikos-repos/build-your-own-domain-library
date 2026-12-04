@@ -21,6 +21,8 @@ from domain_library.common import pipeline_parser
 from typing import Any
 from urllib.parse import unquote, urlparse
 
+from domain_library.firecrawl_pdf_inspector import PDF_INSPECTOR_SCAN_STRATEGY, inspect_pdf, validate_inspection
+
 requests = None
 PdfReader = None
 PdfWriter = None
@@ -359,8 +361,6 @@ def normalize_image_refs(obj: Any, url_map: dict[str, str]) -> Any:
 
 def plan_firecrawl_normalization(inspection: dict[str, Any]) -> dict[str, Any]:
     """Build normalized Firecrawl pages and exact GLM fallback slots."""
-    from domain_library.firecrawl_pdf_inspector import validate_inspection
-
     inspection = validate_inspection(inspection)
     page_count = inspection["page_count"]
     normalized_pages: list[dict[str, Any]] = []
@@ -832,15 +832,13 @@ def main() -> None:
             "fallback_engine": "glm-ocr-api",
             "parser": {
                 "name": "firecrawl-pdf-inspector-rust",
-                "scan_strategy": "full",
+                "scan_strategy": PDF_INSPECTOR_SCAN_STRATEGY,
                 "page_number_base": 1,
                 "image_detection": "invoked-xobjects-recursive",
             },
         }
         try:
-            from domain_library.firecrawl_pdf_inspector import inspect_pdf
-
-            plan = plan_firecrawl_normalization(inspect_pdf(archived_pdf))
+            plan = plan_firecrawl_normalization(inspect_pdf(archived_pdf, wiki=wiki))
             parse_quality = plan["parse_quality"]
             if parse_quality["page_count"] != page_count:
                 raise ValueError("pdf-inspector page count disagrees with source PDF")

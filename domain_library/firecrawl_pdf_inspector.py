@@ -2,18 +2,17 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
 
-from domain_library.paths import repository_root
-
 PDF_INSPECTOR_REVISION = "20f24d1f8d4ade4f76224ef7c930c83f4423390a"
 LOPDF_REVISION = "7a05512d831415b1f2b1ce522391d6beab8a1284"
+PDF_INSPECTOR_SCAN_STRATEGY = "full"
 SCHEMA_VERSION = 1
 MAX_SIDECAR_JSON_BYTES = 64 * 1024 * 1024
-DEFAULT_ROUTER_BINARY = repository_root(Path(__file__)) / "_meta" / "pdf-inspector-router" / "target" / "release" / "pdf-inspector-router"
 _ROUTING_CAUSES = ("full_scan_detection", "page_quality", "image_xobject")
 
 
@@ -21,16 +20,27 @@ class FirecrawlInspectorError(RuntimeError):
     """The local sidecar did not meet its versioned inspection contract."""
 
 
+def pdf_inspector_router_binary(wiki: Path) -> Path:
+    """Return the expected release executable in the operated wiki."""
+    name = "pdf-inspector-router.exe" if os.name == "nt" else "pdf-inspector-router"
+    return wiki / "_meta" / "pdf-inspector-router" / "target" / "release" / name
+
+
 def inspect_pdf(
     archived_pdf: Path,
     *,
-    binary: Path = DEFAULT_ROUTER_BINARY,
+    wiki: Path | None = None,
+    binary: Path | None = None,
     timeout_seconds: float = 120.0,
     max_json_bytes: int = MAX_SIDECAR_JSON_BYTES,
 ) -> dict[str, Any]:
-    """Inspect an archived PDF with the release sidecar and validate its JSON."""
+    """Inspect and validate with the wiki's release sidecar or an explicit binary."""
     if not archived_pdf.is_file():
         raise FirecrawlInspectorError(f"archived PDF not found: {archived_pdf}")
+    if binary is None:
+        if wiki is None:
+            raise ValueError("wiki is required when no pdf-inspector-router binary is supplied")
+        binary = pdf_inspector_router_binary(wiki)
     if not binary.is_file():
         raise FirecrawlInspectorError(f"pdf-inspector-router release binary not found: {binary}")
     if timeout_seconds <= 0 or max_json_bytes <= 0:
@@ -80,7 +90,7 @@ def validate_inspection(data: dict[str, Any]) -> dict[str, Any]:
     _require_exact(data, "schema_version", SCHEMA_VERSION)
     _require_exact(data, "pdf_inspector_revision", PDF_INSPECTOR_REVISION)
     _require_exact(data, "lopdf_revision", LOPDF_REVISION)
-    _require_exact(data, "scan_strategy", "full")
+    _require_exact(data, "scan_strategy", PDF_INSPECTOR_SCAN_STRATEGY)
     page_count = _require_nonnegative_int(data, "page_count")
     if _require_nonnegative_int(data, "pages_sampled") != page_count:
         raise FirecrawlInspectorError("pdf-inspector-router full scan count is incomplete")
