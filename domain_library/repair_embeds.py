@@ -25,16 +25,12 @@ Usage:
 from __future__ import annotations
 
 import json
-import re
 from collections import Counter
 from pathlib import Path
+from domain_library.chapter_format import iter_block_definitions
 from domain_library.common import pipeline_parser, write_json
 
-BRACKET_RE = re.compile(r"(!?)\[\[([^\]\[#|]+)#\^\[([A-Za-z0-9-]+)\](\]\]\]|\]\])")
-ANCHORLESS_RE = re.compile(r"(!?)\[\[([a-z0-9-]+-ch\d+-\d+)\]\]")
-BLOCK_LINK_RE = re.compile(r"(!?)\[\[([^\]\[#|]+)#\^([A-Za-z0-9-]+)(?:\|([^\]]*))?\]\]")
-ANCHOR_DEF_RE = re.compile(r"\^([a-z0-9-]+-ch\d+-\d+)(?=\s|$)", re.MULTILINE)
-SHORT_RE = re.compile(r"-(ch\d+-\d+)$")
+from domain_library.wiki_integrity import iter_block_links, render_block_link, short_anchor, vault_ref
 
 
 def build_block_map(wiki: Path) -> dict[str, str]:
@@ -44,48 +40,31 @@ def build_block_map(wiki: Path) -> dict[str, str]:
         for md in sorted(chapters.glob("*.md")):
             if ".orig." in md.name:
                 continue
-            ref = str(md.relative_to(wiki))[: -len(".md")].replace("\\", "/")
-            for block_id in ANCHOR_DEF_RE.findall(md.read_text(encoding="utf-8", errors="replace")):
-                refs.setdefault(block_id, ref)
+            ref = vault_ref(md, wiki)
+            for match in iter_block_definitions(md.read_text(encoding="utf-8", errors="replace")):
+                refs.setdefault(match["id"], ref)
     return refs
 
 
-def short_anchor(block_id: str) -> str:
-    m = SHORT_RE.search(block_id)
-    return m.group(1) if m else block_id
-
-
 def repair_text(text: str, refs: dict[str, str], stats: Counter, unresolved: Counter) -> str:
-    def canonical(embed: bool, block_id: str, current_target: str | None, alias: str | None) -> str:
-        ref = refs.get(block_id)
+    parts = []
+    cursor = 0
+    for link in iter_block_links(text, include_legacy=True):
+        ref = refs.get(link.anchor)
         if ref is None:
-            unresolved[block_id] += 1
+            unresolved[link.anchor] += 1
             stats["unresolved_to_code"] += 1
-            return f"`^{block_id}` *(unresolved source block)*"
-        bang = "!" if embed else ""
-        if embed:
-            link = f"{bang}[[{ref}#^{block_id}]]"
+            repaired = f"`^{link.anchor}` *(unresolved source block)*"
         else:
-            link = f"{bang}[[{ref}#^{block_id}|{alias or '^' + short_anchor(block_id)}]]"
-        if current_target == ref and (embed or alias):
-            stats["already_canonical"] += 1
-        else:
-            stats["rewritten"] += 1
-        return link
-
-    def fix_bracket(m: re.Match) -> str:
-        return canonical(m.group(1) == "!", m.group(3), None, None)
-
-    def fix_anchorless(m: re.Match) -> str:
-        return canonical(m.group(1) == "!", m.group(2), None, None)
-
-    def fix_block_link(m: re.Match) -> str:
-        return canonical(m.group(1) == "!", m.group(3), m.group(2).strip(), m.group(4))
-
-    text = BRACKET_RE.sub(fix_bracket, text)
-    text = ANCHORLESS_RE.sub(fix_anchorless, text)
-    text = BLOCK_LINK_RE.sub(fix_block_link, text)
-    return text
+            alias = None if link.embed else link.alias or f"^{short_anchor(link.anchor)}"
+            repaired = render_block_link(ref, link.anchor, embed=link.embed, alias=alias)
+            stats["already_canonical" if repaired == link.raw else "rewritten"] += 1
+        parts.extend((text[cursor:link.start], repaired))
+        cursor = link.end
+    if not parts:
+        return text
+    parts.append(text[cursor:])
+    return "".join(parts)
 
 
 def main() -> None:

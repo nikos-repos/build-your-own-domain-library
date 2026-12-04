@@ -14,7 +14,9 @@ import re
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
+from domain_library.chapter_format import block_text, iter_block_definitions
 from domain_library.common import pipeline_parser, write_json
+from domain_library.wiki_integrity import OBSIDIAN_LINK_RE, iter_evidence_links, split_page_frontmatter
 
 # Generic English + wiki-structural stopwords only. Book-specific noise
 # tokens (title words, author names) belong in --extra-stopwords, not here.
@@ -24,8 +26,6 @@ STOP = {
     "should", "about", "than", "then", "when", "where", "what", "which", "who", "how", "why", "also", "there", "because",
     "chapter", "evidence", "source", "block",
 }
-BLOCK_RE = re.compile(r"\^(?P<id>[\w-]+-ch\d{2}-\d+)")
-EMBED_OR_EDGE_RE = re.compile(r"\[\[(?P<chapter>[^\]#|]+)#\^(?P<block>[\w-]+-ch\d{2}-\d+)\]\]")
 IMAGE_RE = re.compile(r"!\[[^\]]*\]\((?P<path>[^)]+)\)")
 
 
@@ -33,24 +33,17 @@ def words(text: str, extra_stop: frozenset = frozenset()) -> set[str]:
     return {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9_-]{2,}", text) if w.lower() not in STOP and w.lower() not in extra_stop and len(w) > 3}
 
 
-def strip_frontmatter(text: str) -> str:
-    if text.startswith("---"):
-        parts = text.split("---", 2)
-        if len(parts) == 3:
-            return parts[2]
-    return text
-
-
 def nonquoted_synthesis(text: str) -> str:
+    _, body = split_page_frontmatter(text)
     out = []
-    for line in strip_frontmatter(text).splitlines():
+    for line in body.splitlines():
         s = line.strip()
         if not s or s.startswith(">"):
             continue
         if s.startswith("- extracted_from::") or s.startswith("- `") or s.startswith("> Embed:"):
             continue
         if "![[" in s:
-            s = re.sub(r"!\[\[[^\]]+\]\]", "", s)
+            s = OBSIDIAN_LINK_RE.sub(lambda match: "" if match[0].startswith("!") else match[0], s)
         out.append(s)
     return "\n".join(out)
 
@@ -58,24 +51,16 @@ def nonquoted_synthesis(text: str) -> str:
 def load_blocks(chapters_dir: Path) -> dict[str, dict[str, str]]:
     out: dict[str, dict[str, str]] = {}
     for md in sorted(chapters_dir.glob("ch-*.md")):
-        for line in md.read_text(encoding="utf-8", errors="replace").splitlines():
-            m = BLOCK_RE.search(line)
-            if not m:
-                continue
-            block_id = m.group("id")
-            clean = re.sub(r"\s*\^[\w-]+-ch\d{2}-\d+", "", line).strip()
-            clean = re.sub(r"^#+\s*", "", clean).strip()
-            out[block_id] = {"chapter_file": md.stem, "text": clean}
+        lines = md.read_text(encoding="utf-8", errors="replace").splitlines()
+        for index, line in enumerate(lines):
+            for match in iter_block_definitions(line):
+                clean = re.sub(r"^#+\s*", "", block_text(lines, index, match)).strip()
+                out[match["id"]] = {"chapter_file": md.stem, "text": clean}
     return out
 
 
 def cited_blocks(page_text: str) -> list[str]:
-    seen = []
-    for m in EMBED_OR_EDGE_RE.finditer(page_text):
-        bid = m.group("block")
-        if bid not in seen:
-            seen.append(bid)
-    return seen
+    return list(dict.fromkeys(link.anchor for link in iter_evidence_links(page_text)))
 
 
 def concept_pages_for_slug(wiki: Path, slug: str) -> list[Path]:

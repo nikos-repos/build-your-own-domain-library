@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from domain_library.common import pipeline_parser
-from domain_library.library_phase5_pages import format_page
+from domain_library.wiki_integrity import format_page
 
 
 def format_existing_pages(wiki: Path, apply: bool) -> dict[str, int | str]:

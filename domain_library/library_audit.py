@@ -30,6 +30,7 @@ from typing import List, Dict, Any, Tuple
 from domain_library import scoring_layer
 from domain_library import source_grounding_quality
 from domain_library import wiki_integrity
+from domain_library.chapter_format import iter_block_definitions
 from domain_library.common import extraction_root, load_state, rel, validate_slug, write_gate, write_json, write_state
 
 
@@ -146,8 +147,7 @@ class LibraryAudit:
         self.check_sc18_no_dead_block_ids()
         self.check_sc19_latex_slugs_filtered()
         self.check_sc20_template_engine_used()
-        self.check_sc21_yaml_serializer_used()
-        self.check_sc22_no_yaml_errors()
+        self.check_page_frontmatter()
 
         # === Phase 5: Page Quality ===
         self.check_pq23_block_embeds()
@@ -214,7 +214,7 @@ class LibraryAudit:
         missing = []
         for f in files:
             text = f.read_text()
-            if not re.search(rf'\^{re.escape(self.slug)}-ch\d+-\d+', text):
+            if next(iter_block_definitions(text, self.slug), None) is None:
                 missing.append(f.name)
         if missing:
             check.fail(f"Missing block IDs in: {', '.join(missing[:5])}")
@@ -516,52 +516,29 @@ class LibraryAudit:
         else:
             check.ok(f"Canonical Phase 5 writer created {report.get('pages_written')} pages")
 
-    def check_sc21_yaml_serializer_used(self):
-        check = self.add_check("SC-21", "YAML serializer-compatible frontmatter on all pages", "Phase 5")
-        report_path = self.extractions_dir / "page-build-report.json"
-        if not report_path.exists():
-            check.fail("page-build-report.json not found")
-            return
-        bad_yaml = []
-        required_order = ["title", "created", "updated", "confidence", "last_reinforced", "tier", "quality", "quality_notes", "scope", "author"]
+    def check_page_frontmatter(self):
+        order_check = self.add_check("SC-21", "YAML serializer-compatible frontmatter on all pages", "Phase 5")
+        parse_check = self.add_check("SC-22", "No YAML parsing errors in any page", "Phase 5")
+        key_errors = []
+        parse_errors = []
         for p in self.all_pages:
-            text = p.read_text()
-            if not text.startswith("---"):
-                bad_yaml.append(f"{p.name}: missing frontmatter")
-                continue
-            parts = text.split("---", 2)
-            if len(parts) < 3:
-                bad_yaml.append(f"{p.name}: malformed frontmatter")
-                continue
-            keys = [line.split(":", 1)[0].strip() for line in parts[1].splitlines() if ":" in line]
-            if keys[:len(required_order)] != required_order:
-                bad_yaml.append(f"{p.name}: frontmatter order/keys mismatch")
-        if bad_yaml:
-            check.fail(f"; ".join(bad_yaml[:5]))
+            try:
+                data = wiki_integrity.parse_frontmatter(p.read_text())
+            except ValueError as exc:
+                parse_errors.append(f"{p.name}: {exc}")
+            else:
+                if issues := wiki_integrity.frontmatter_key_issues(data):
+                    key_errors.append(f"{p.name}: {'; '.join(issues)}")
+        if not (self.extractions_dir / "page-build-report.json").exists():
+            order_check.fail("page-build-report.json not found")
+        elif key_errors or parse_errors:
+            order_check.fail("; ".join((key_errors + parse_errors)[:5]))
         else:
-            check.ok("All generated pages have deterministic YAML frontmatter")
-
-    def check_sc22_no_yaml_errors(self):
-        check = self.add_check("SC-22", "No YAML parsing errors in any page", "Phase 5")
-        try:
-            import yaml
-        except ImportError:
-            check.warn("PyYAML not installed — skipping deep YAML validation")
-            return
-        errors = []
-        for p in self.all_pages:
-            text = p.read_text()
-            if text.startswith("---"):
-                parts = text.split("---", 2)
-                if len(parts) >= 3:
-                    try:
-                        yaml.safe_load(parts[1])
-                    except yaml.YAMLError as e:
-                        errors.append(f"{p.name}: {e}")
-        if errors:
-            check.fail(f"YAML errors in: {', '.join(errors[:5])}")
+            order_check.ok("All generated pages have deterministic YAML frontmatter")
+        if parse_errors:
+            parse_check.fail(f"YAML errors in: {'; '.join(parse_errors[:5])}")
         else:
-            check.ok("No YAML parsing errors")
+            parse_check.ok("No YAML parsing errors")
 
     # ------------------------------------------------------------------
     # Page Quality checks
@@ -571,9 +548,9 @@ class LibraryAudit:
         failures = []
         for p in self.concept_files:
             text = p.read_text()
-            embeds = re.findall(r'!\[\[[^\]]+#\^[^\]]+\]\]', text)
-            if len(embeds) < 2:
-                failures.append(f"{p.name}: {len(embeds)} embeds")
+            embeds = len(wiki_integrity.block_embeds(text))
+            if embeds < wiki_integrity.MIN_BLOCK_EMBEDS:
+                failures.append(f"{p.name}: {embeds} embeds")
         if failures:
             check.fail(f"; ".join(failures[:5]))
         else:
@@ -584,7 +561,7 @@ class LibraryAudit:
         failures = []
         for p in self.concept_files:
             text = p.read_text()
-            if not re.search(r'^##\s*Author\'s\s*Words', text, re.MULTILINE | re.IGNORECASE):
+            if "Author's Words" not in wiki_integrity.page_sections(text):
                 failures.append(p.name)
         if failures:
             check.fail(f"Missing section in: {', '.join(failures[:5])}")
@@ -600,11 +577,11 @@ class LibraryAudit:
         failures = []
         for p in self.concept_files:
             text = p.read_text()
-            m = re.search(r'^##\s*Specific\s*Example.*?(?=^##|\Z)', text, re.MULTILINE | re.DOTALL | re.IGNORECASE)
-            if not m:
+            example = wiki_integrity.page_sections(text).get("Specific Example")
+            if example is None:
                 failures.append(f"{p.name}: no Specific Example section")
                 continue
-            if not re.search(rf'\^{re.escape(self.slug)}-ch\d+-\d+', m.group(0)):
+            if not any(block.startswith(f"{self.slug}-ch") for block in wiki_integrity.cited_block_ids(example)):
                 failures.append(f"{p.name}: example lacks source evidence")
         if failures:
             check.fail(f"; ".join(failures[:5]))
@@ -644,8 +621,8 @@ class LibraryAudit:
         failures = []
         for p in self.concept_files:
             lines = p.read_text().splitlines()
-            if len(lines) < 80:
-                failures.append(f"{p.name}: {len(lines)} lines (<80)")
+            if len(lines) < wiki_integrity.MIN_CONCEPT_LINES:
+                failures.append(f"{p.name}: {len(lines)} lines (<{wiki_integrity.MIN_CONCEPT_LINES})")
         if failures:
             check.fail(f"; ".join(failures[:5]))
         else:
@@ -656,10 +633,7 @@ class LibraryAudit:
         failures = []
         for p in self.all_pages:
             text = p.read_text()
-            if "extracted_from::" not in text:
-                failures.append(f"{p.name}: missing extracted_from")
-            if "derived_from::" in text and self.slug in text:
-                failures.append(f"{p.name}: uses derived_for newly extracted page")
+            failures.extend(f"{p.name}: {issue}" for issue in wiki_integrity.provenance_issues(text))
         if failures:
             check.fail(f"; ".join(failures[:5]))
         else:
@@ -676,25 +650,12 @@ class LibraryAudit:
             check.ok("Concept form contract exists")
 
     def check_pq39_yaml_quotes(self):
-        check = self.add_check("PQ-39", "YAML frontmatter titles quoted if containing colons or hashes", "Page Quality")
+        check = self.add_check("PQ-39", "Generated page frontmatter quotes titles", "Page Quality")
         failures = []
         for p in self.all_pages:
             text = p.read_text()
-            if not text.startswith("---"):
-                continue
-            parts = text.split("---", 2)
-            if len(parts) < 3:
-                continue
-            frontmatter = parts[1]
-            # Check for unquoted colons or hashes in YAML values
-            for line in frontmatter.splitlines():
-                # This check is specifically about title scalars; other controlled
-                # vocabulary fields such as tier/status are valid unquoted YAML.
-                if not line.strip().startswith("title:"):
-                    continue
-                if ":" in line and not re.search(r':\s*["\']', line):
-                    failures.append(f"{p.name}: potentially unquoted YAML: {line.strip()[:60]}")
-                    break
+            if line := wiki_integrity.unquoted_title_line(text):
+                failures.append(f"{p.name}: potentially unquoted YAML: {line[:60]}")
         if failures:
             check.fail(f"; ".join(failures[:5]))
         else:
@@ -742,21 +703,12 @@ class LibraryAudit:
             check.ok(f"Phase 3.5 validated {report.get('checked')} team presentations")
 
     def check_po46_page_depth_minimums(self):
-        check = self.add_check("PO-46", "No concept page under 80 lines or lacking block embeds, verbatim quotes, and specific examples", "Post-Ingest")
+        check = self.add_check("PO-46", "Concept pages meet line, block embed, and author quote minimums", "Post-Ingest")
         failures = []
         for p in self.concept_files:
             text = p.read_text()
-            lines = text.splitlines()
-            if len(lines) < 80:
-                failures.append(f"{p.name}: {len(lines)} lines (<80)")
-                continue
-            embeds = len(re.findall(r'!\[\[[^\]]+#\^[^\]]+\]\]', text))
-            if embeds < 2:
-                failures.append(f"{p.name}: {embeds} embeds (<2)")
-                continue
-            quotes = [l for l in lines if l.strip().startswith(">") and len(l.strip()) > 10]
-            if len(quotes) < 2:
-                failures.append(f"{p.name}: {len(quotes)} substantial quotes (<2)")
+            sections = wiki_integrity.page_sections(text)
+            failures.extend(f"{p.name}: {issue}" for issue in wiki_integrity.depth_issues(*wiki_integrity.page_depth(text, sections)))
         if failures:
             check.fail(f"; ".join(failures[:5]))
         else:

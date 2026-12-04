@@ -54,6 +54,15 @@ def block_anchor(slug: str, chapter: int, counter: int) -> str:
     return f"^{slug}-ch{chapter:02d}-{counter:04d}"
 
 
+def iter_block_definitions(text: str, slug: str | None = None) -> Iterator[re.Match[str]]:
+    """Find source anchors, not caret references inside chapter links."""
+    for match in block_pattern(slug).finditer(text):
+        start, end = match.span()
+        if (start == 0 or text[start - 1] != "#") and (end == len(text) or text[end].isspace()):
+            yield match
+
+
+
 def iter_block_candidates(lines: Iterable[str], slug: str) -> Iterator[tuple[int, re.Match[str], bool]]:
     """Yield zero-based line positions, anchor-like matches, and same-slug validity."""
     pattern = block_pattern(slug)

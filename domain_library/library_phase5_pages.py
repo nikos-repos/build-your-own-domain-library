@@ -11,37 +11,22 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Collection
 from collections import Counter
 from dataclasses import dataclass
-import mdformat
 from datetime import datetime, timezone
 from pathlib import Path
 from domain_library.common import pipeline_parser
 from typing import Any
 
 
-from domain_library import blockid_validator
 from domain_library import latex_slug_filter
 from domain_library import team_presentation_assembler as presentation_assembler
 from domain_library import wiki_integrity
-from domain_library import yaml_serializer
-
-try:
-    import yaml
-except ImportError:  # pragma: no cover - yaml_serializer already enforces this at import time.
-    yaml = None
+from domain_library.chapter_format import iter_block_definitions
 
 RUNNER = "library_phase5_pages.py"
-CITED_BLOCK_RE = re.compile(r"\^([a-z0-9-]+-ch\d+-\d+)")
-EMBED_RE = re.compile(r"!\[\[[^\]]+#\^([a-z0-9-]+-ch\d+-\d+)[^\]]*\]\]")
 SAFE_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{2,120}$")
-REQUIRED_SECTIONS = [
-    "Author's Words",
-    "Source-grounded definition",
-    "Specific Example",
-    "Relations",
-    "Evidence index",
-]
 PAGE_SECTIONS = [
     ("Author's Words", "Author's Words"),
     ("Source-grounded definition", "Rich Definitions"),
@@ -53,12 +38,6 @@ PAGE_SECTIONS = [
     ("Limitations and Counter-Arguments", "Limitations and Counter-Arguments"),
     ("Historical / Empirical Context", "Historical / Empirical Context"),
 ]
-MIN_CONCEPT_LINES = 80
-MIN_BLOCK_EMBEDS = 2
-OBSIDIAN_EMBED_OPEN_RE = re.compile(r"!\[\[")
-OBSIDIAN_LINK_RE = re.compile(r"!?\[\[[^\]\n]+\]\]")
-OBSIDIAN_BLOCK_ANCHOR_RE = re.compile(r"\^[a-z0-9-]+")
-MIN_AUTHOR_QUOTES = 2
 
 
 @dataclass
@@ -176,8 +155,8 @@ def load_presentations(wiki: Path, slug: str, report: dict[str, Any]) -> dict[st
             path=path,
             text=text,
             sections=sections,
-            block_ids=set(CITED_BLOCK_RE.findall(text)),
-            embeds=EMBED_RE.findall(text),
+            block_ids=set(wiki_integrity.cited_block_ids(text)),
+            embeds=wiki_integrity.block_embeds(text),
         )
     if not presentations:
         raise RuntimeError("no presentations loaded from presentation-report.json")
@@ -221,9 +200,6 @@ def clean_title(value: str) -> str:
     return re.sub(r"^\s*\d+(?:\.\d+)*\s+", "", value.strip())
 
 
-BLOCK_ANCHOR_RE = re.compile(r"\^([a-z0-9-]+-ch\d+-\d+)(?=\s|$)", re.MULTILINE)
-
-
 def chapter_ref_map(wiki: Path, source_slug: str) -> dict[str, str]:
     """block_id -> vault-absolute wikilink target of the owning chapter file.
 
@@ -236,8 +212,8 @@ def chapter_ref_map(wiki: Path, source_slug: str) -> dict[str, str]:
         if ".orig." in md.name:
             continue
         ref = wiki_integrity.vault_ref(md, wiki)
-        for block_id in BLOCK_ANCHOR_RE.findall(md.read_text(encoding="utf-8", errors="replace")):
-            refs.setdefault(block_id, ref)
+        for match in iter_block_definitions(md.read_text(encoding="utf-8", errors="replace"), source_slug):
+            refs.setdefault(match["id"], ref)
     return refs
 
 
@@ -250,22 +226,14 @@ def section_text(presentations: list[Presentation], section: str) -> str:
     return "\n\n".join(chunks).strip()
 
 
-def quote_lines(text: str) -> list[str]:
-    return [line for line in text.splitlines() if line.strip().startswith(">") and "![[" not in line and len(line.strip()) >= 20]
-
-
-def short_anchor(block_id: str, source_slug: str) -> str:
-    """Human-readable alias for Relations links: 'ch10-0400' instead of the full ID."""
-    return block_id[len(source_slug) + 1 :] if block_id.startswith(f"{source_slug}-") else block_id
-
-
 def normalize_section_body(text: str, fallback: str, evidence_blocks: list[str], source_slug: str, refs: dict[str, str]) -> str:
     cleaned = text.strip()
     if cleaned:
         return cleaned
     if evidence_blocks:
         block_id = evidence_blocks[0]
-        return f"{fallback} See source block ^{block_id}.\n\n> ![[{refs.get(block_id, source_slug)}#^{block_id}]]"
+        embed = wiki_integrity.render_block_link(refs.get(block_id, source_slug), block_id, embed=True)
+        return f"{fallback} See source block ^{block_id}.\n\n> {embed}"
     return fallback
 
 
@@ -277,9 +245,10 @@ def inferred_claim_notes(concept: dict[str, Any], source_slug: str, refs: dict[s
         block_id = str(claim.get("block_id", ""))
         if not block_id:
             continue
+        embed = wiki_integrity.render_block_link(refs.get(block_id, source_slug), block_id, embed=True)
         lines.append(
             f"⚠ **Inferred claim:** {claim.get('text', '')} "
-            f"(interpretation of ![[{refs.get(block_id, source_slug)}#^{block_id}]])"
+            f"(interpretation of {embed})"
         )
     return "\n\n".join(lines)
 
@@ -290,7 +259,8 @@ def render_relations(source_slug: str, evidence_blocks: list[str], concept: dict
 
     def edge(predicate: str, block_id: str) -> str:
         target = refs.get(block_id, source_slug)
-        return f"- {predicate}::[[{target}#^{block_id}|^{short_anchor(block_id, source_slug)}]]"
+        link = wiki_integrity.render_block_link(target, block_id, alias=f"^{wiki_integrity.short_anchor(block_id)}")
+        return f"- {predicate}::{link}"
 
     for block_id in evidence_blocks:
         lines.extend(
@@ -334,7 +304,7 @@ def render_evidence_index(source_slug: str, evidence_blocks: list[str], presenta
         lines.extend(
             [
                 f"{idx}. `^{block_id}` — unit(s): {unit_label}",
-                f"   - ![[{refs.get(block_id, source_slug)}#^{block_id}]]",
+                f"   - {wiki_integrity.render_block_link(refs.get(block_id, source_slug), block_id, embed=True)}",
             ]
         )
     if not evidence_blocks:
@@ -359,14 +329,14 @@ def render_page(source_slug: str, tenant: str, concept: dict[str, Any], relevant
 
     real_sections = sum(1 for body in [authors_words, rich_def, *[b for _h, b in section_bodies]] if body.strip())
     total_sections = 2 + len(section_bodies)
-    quote_count = len(quote_lines(authors_words))
+    quote_count = wiki_integrity.author_quote_count(authors_words)
     quality = round(
         0.5 * (real_sections / total_sections) + 0.3 * min(1.0, quote_count / 4) + 0.2 * min(1.0, len(evidence_blocks) / 8),
         2,
     )
     quality_notes = f"computed at build: {real_sections}/{total_sections} sections with source content, {quote_count} author quote lines, {len(evidence_blocks)} evidence blocks"
 
-    frontmatter = yaml_serializer.build_frontmatter(
+    frontmatter = wiki_integrity.build_frontmatter(
         title=title,
         confidence=confidence,
         tier="working",
@@ -385,7 +355,7 @@ def render_page(source_slug: str, tenant: str, concept: dict[str, Any], relevant
         f"# {title}",
         "",
         "> [!abstract] Source-grounded extraction",
-        f"> ![[{refs.get(first_block, source_slug)}#^{first_block}]]",
+        f"> {wiki_integrity.render_block_link(refs.get(first_block, source_slug), first_block, embed=True)}",
         "",
     ]
 
@@ -407,81 +377,28 @@ def render_page(source_slug: str, tenant: str, concept: dict[str, Any], relevant
     return "\n".join(parts).rstrip() + "\n"
 
 
-def format_page(page: str) -> str:
-    """Format a page while preserving Obsidian syntax mdformat does not parse."""
-    before = (len(OBSIDIAN_EMBED_OPEN_RE.findall(page)), len(OBSIDIAN_BLOCK_ANCHOR_RE.findall(page)))
-    replacements: list[tuple[str, str]] = []
-
-    def protect(match: re.Match[str]) -> str:
-        token = f"DLOBSIDIANTOKEN{len(replacements):08d}X"
-        replacements.append((token, match.group(0)))
-        return token
-
-    protected = OBSIDIAN_LINK_RE.sub(protect, page)
-    protected = OBSIDIAN_BLOCK_ANCHOR_RE.sub(protect, protected)
-    formatted = mdformat.text(protected, extensions={"frontmatter"})
-    for token, original in replacements:
-        formatted = formatted.replace(token, original)
-    after = (len(OBSIDIAN_EMBED_OPEN_RE.findall(formatted)), len(OBSIDIAN_BLOCK_ANCHOR_RE.findall(formatted)))
-    if after != before:
-        raise RuntimeError(f"mdformat changed Obsidian constructs: embeds {before[0]}->{after[0]}, block anchors {before[1]}->{after[1]}")
-    return formatted
-
-def parse_frontmatter(text: str) -> dict[str, Any]:
-    if not text.startswith("---\n"):
-        raise RuntimeError("missing YAML frontmatter")
-    parts = text.split("---", 2)
-    if len(parts) < 3:
-        raise RuntimeError("malformed YAML frontmatter")
-    if yaml is None:
-        return {}
-    data = yaml.safe_load(parts[1])
-    if not isinstance(data, dict):
-        raise RuntimeError("YAML frontmatter did not parse to object")
-    return data
-
-
-def validate_page(path: Path, wiki: Path, tenant: str, source_slug: str, concept_slug: str, presentation_block_ids: set[str], chapter_block_ids: set[str], vault_index: wiki_integrity.VaultIndex) -> dict[str, Any]:
+def validate_page(path: Path, wiki: Path, tenant: str, source_slug: str, concept_slug: str, presentation_block_ids: set[str], chapter_block_ids: Collection[str], vault_index: wiki_integrity.VaultIndex) -> dict[str, Any]:
     issues: list[str] = []
     if not path.exists():
         return {"concept_slug": concept_slug, "path": rel(path, wiki), "exists": False, "issues": ["missing page"]}
     text = path.read_text(encoding="utf-8", errors="replace")
     try:
-        frontmatter = parse_frontmatter(text)
-    except Exception as exc:
+        frontmatter = wiki_integrity.parse_frontmatter(text)
+    except ValueError as exc:
         frontmatter = {}
         issues.append(str(exc))
-    expected_keys = ["title", "created", "updated", "confidence", "last_reinforced", "tier", "quality", "quality_notes", "scope", "author"]
-    found_key_order = []
-    if text.startswith("---\n"):
-        for line in text.split("---", 2)[1].splitlines():
-            if ":" in line:
-                found_key_order.append(line.split(":", 1)[0].strip())
-    if found_key_order[: len(expected_keys)] != expected_keys:
-        issues.append(f"frontmatter key order mismatch: {found_key_order[:len(expected_keys)]}")
-    for key in expected_keys:
-        if key not in frontmatter:
-            issues.append(f"frontmatter missing {key}")
+    issues.extend(wiki_integrity.frontmatter_key_issues(frontmatter))
     for required in ["- conforms_to::[[concept-form-contract]]", "- has_status::[[growing]]", f"- in_domain::[[{tenant}]]"]:
         if required not in text:
             issues.append(f"missing classification predicate: {required}")
-    if "derived_from::" in text:
-        issues.append("uses forbidden derived_from:: predicate")
-    if "extracted_from::" not in text:
-        issues.append("missing extracted_from:: provenance")
-    headers = re.findall(r"^##\s+(.+?)\s*$", text, flags=re.MULTILINE)
-    for section in REQUIRED_SECTIONS:
-        if section not in headers:
+    issues.extend(wiki_integrity.provenance_issues(text))
+    sections = wiki_integrity.page_sections(text)
+    for section in wiki_integrity.REQUIRED_SECTIONS:
+        if section not in sections:
             issues.append(f"missing required section: {section}")
-    if len(text.splitlines()) < MIN_CONCEPT_LINES:
-        issues.append(f"page has {len(text.splitlines())} lines; minimum is {MIN_CONCEPT_LINES}")
-    embeds = EMBED_RE.findall(text)
-    if len(embeds) < MIN_BLOCK_EMBEDS:
-        issues.append(f"page has {len(embeds)} block embeds; minimum is {MIN_BLOCK_EMBEDS}")
-    quote_count = len(quote_lines(presentation_assembler.extract_sections(text).get("Author's Words", "")))
-    if quote_count < MIN_AUTHOR_QUOTES:
-        issues.append(f"Author's Words has {quote_count} substantial quote lines; minimum is {MIN_AUTHOR_QUOTES}")
-    block_ids = set(CITED_BLOCK_RE.findall(text))
+    line_count, embed_count, quote_count = wiki_integrity.page_depth(text, sections)
+    issues.extend(wiki_integrity.depth_issues(line_count, embed_count, quote_count))
+    block_ids = set(wiki_integrity.cited_block_ids(text))
     wrong_slug = sorted(block_id for block_id in block_ids if not block_id.startswith(f"{source_slug}-"))
     if wrong_slug:
         issues.append(f"wrong-slug block IDs: {wrong_slug[:10]}")
@@ -503,8 +420,8 @@ def validate_page(path: Path, wiki: Path, tenant: str, source_slug: str, concept
         "path": rel(path, wiki),
         "exists": True,
         "size_bytes": path.stat().st_size,
-        "line_count": len(text.splitlines()),
-        "block_embed_count": len(embeds),
+        "line_count": line_count,
+        "block_embed_count": embed_count,
         "quote_count": quote_count,
         "block_id_count": len(block_ids),
         "issues": issues,
@@ -541,10 +458,10 @@ def build_pages(wiki: Path, source_slug: str, force: bool) -> tuple[dict[str, An
     presentations = load_presentations(wiki, source_slug, presentation_report)
     block_map = block_to_presentations(presentations)
     presentation_block_ids = set(block_map)
-    chapter_block_ids = blockid_validator.collect_block_ids_from_chapters(wiki / "raw" / "papers" / source_slug / "chapters", source_slug)
+    refs = chapter_ref_map(wiki, source_slug)
+    chapter_block_ids = refs.keys()
     if not chapter_block_ids:
         raise RuntimeError("no chapter block IDs found for Phase 5 validation")
-    refs = chapter_ref_map(wiki, source_slug)
     vault_index = wiki_integrity.build_vault_index(wiki)
     tenant = pipeline_common.load_domain_config(wiki)["tenant"]
 
@@ -586,7 +503,7 @@ def build_pages(wiki: Path, source_slug: str, force: bool) -> tuple[dict[str, An
         if page_path.exists() and not force:
             failures.append(f"{concept_slug}: page already exists; rerun with --force only for intentional overwrite")
             continue
-        page_text = format_page(render_page(source_slug, tenant, concept, relevant, evidence_blocks, refs))
+        page_text = wiki_integrity.format_page(render_page(source_slug, tenant, concept, relevant, evidence_blocks, refs))
         page_path.write_text(page_text, encoding="utf-8")
         validation = validate_page(page_path, wiki, tenant, source_slug, concept_slug, presentation_block_ids, chapter_block_ids, vault_index)
         if validation["issues"]:
@@ -608,9 +525,9 @@ def build_pages(wiki: Path, source_slug: str, force: bool) -> tuple[dict[str, An
         "confirmed_concepts": len(concepts),
         "pages_written": len(written),
         "concepts_dir": rel(out_dir, wiki),
-        "min_lines": MIN_CONCEPT_LINES,
-        "min_block_embeds": MIN_BLOCK_EMBEDS,
-        "min_author_quotes": MIN_AUTHOR_QUOTES,
+        "min_lines": wiki_integrity.MIN_CONCEPT_LINES,
+        "min_block_embeds": wiki_integrity.MIN_BLOCK_EMBEDS,
+        "min_author_quotes": wiki_integrity.MIN_AUTHOR_QUOTES,
         "pages": page_rows,
         "failures": failures,
     }

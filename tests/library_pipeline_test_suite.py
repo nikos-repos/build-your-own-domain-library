@@ -1561,7 +1561,7 @@ def test_phase34_demotes_wrong_quote_without_failing_lane(tmp: Path) -> None:
 
 
 def test_phase5_format_page_round_trip_preserves_obsidian_and_latex(tmp: Path) -> None:
-    from domain_library import library_phase5_pages as phase5
+    from domain_library import wiki_integrity as page_format
 
     page = """---
 title: Formatter
@@ -1577,11 +1577,11 @@ $$
 E = mc^2
 $$
 """
-    expected_anchor_count = len(phase5.OBSIDIAN_BLOCK_ANCHOR_RE.findall(page))
-    formatted = phase5.format_page(page)
-    assert phase5.format_page(formatted) == formatted
-    assert len(phase5.OBSIDIAN_EMBED_OPEN_RE.findall(formatted)) == 1
-    assert len(phase5.OBSIDIAN_BLOCK_ANCHOR_RE.findall(formatted)) == expected_anchor_count
+    expected_anchor_count = len(page_format.OBSIDIAN_BLOCK_ANCHOR_RE.findall(page))
+    formatted = page_format.format_page(page)
+    assert page_format.format_page(formatted) == formatted
+    assert len(page_format.OBSIDIAN_EMBED_OPEN_RE.findall(formatted)) == 1
+    assert len(page_format.OBSIDIAN_BLOCK_ANCHOR_RE.findall(formatted)) == expected_anchor_count
     assert "$$\nE = mc^2\n$$" in formatted
 
 

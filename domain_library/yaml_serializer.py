@@ -16,49 +16,26 @@ Usage:
 """
 
 import argparse
-import json
 import re
-import sys
 from pathlib import Path
 from domain_library.paths import default_wiki
-from datetime import datetime
 
 from domain_library import common as pipeline_common
 
-try:
-    import yaml
-except ImportError:
-    print("ERROR: PyYAML not installed. Run: pip install pyyaml")
-    sys.exit(1)
+from domain_library.wiki_integrity import build_frontmatter, draft_title, split_page_frontmatter
 
 
 def parse_agent_output(content: str) -> dict:
     """Parse a sub-agent's markdown output into structured components."""
-    lines = content.split('\n')
+    header, body = split_page_frontmatter(content)
     result = {
-        "title": "",
+        "title": draft_title(header),
         "body_lines": [],
         "classification_predicates": [],
         "relations": [],
-        "in_frontmatter": False,
-        "frontmatter_done": False,
     }
-
-    for line in lines:
+    for line in body.split("\n"):
         stripped = line.strip()
-
-        # Detect existing YAML frontmatter
-        if stripped == '---' and not result["frontmatter_done"]:
-            result["in_frontmatter"] = not result["in_frontmatter"]
-            if not result["in_frontmatter"]:
-                result["frontmatter_done"] = True
-            continue
-
-        if result["in_frontmatter"]:
-            # Extract title from existing frontmatter
-            if stripped.startswith('title:'):
-                result["title"] = stripped.split(':', 1)[1].strip().strip('"').strip("'")
-            continue
 
         # Classification predicates (after frontmatter, before H1)
         if re.match(r'^- (conforms_to|has_status|in_domain|in_precinct)::', stripped):
@@ -82,38 +59,6 @@ def parse_agent_output(content: str) -> dict:
         result["body_lines"].append(line)
 
     return result
-
-
-def build_frontmatter(
-    title: str,
-    confidence: float,
-    tier: str,
-    author: str = "orchestrator",
-    scope: str = "private",
-    quality: float = 0.75,
-    quality_notes: str = "source-grounded extraction page generated from validated team presentations",
-) -> str:
-    """Generate YAML frontmatter using yaml.safe_dump for correctness."""
-    safe_title = title.strip()
-
-    fm = {
-        "title": safe_title,
-        "created": datetime.now().strftime("%Y-%m-%d"),
-        "updated": datetime.now().strftime("%Y-%m-%d"),
-        "confidence": float(confidence),
-        "last_reinforced": datetime.now().strftime("%Y-%m-%d"),
-        "tier": tier,
-        "quality": float(quality),
-        "quality_notes": quality_notes,
-        "scope": scope,
-        "author": author,
-    }
-
-    yaml_str = yaml.safe_dump(fm, default_flow_style=False, sort_keys=False, allow_unicode=True)
-    lines = yaml_str.splitlines()
-    if lines and lines[0].startswith("title:"):
-        lines[0] = f"title: {json.dumps(safe_title, ensure_ascii=False)}"
-    return "---\n" + "\n".join(lines) + "\n---\n"
 
 
 def reassemble_page(parsed: dict, frontmatter: str, classification_predicates: list = None) -> str:

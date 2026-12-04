@@ -26,16 +26,35 @@ from __future__ import annotations
 import json
 import re
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
+from typing import Any
+
+from domain_library.chapter_format import iter_block_definitions
 from domain_library.common import pipeline_parser, write_json
 
-# Well-formed block embed/link, optional |alias.
-BLOCK_LINK_RE = re.compile(r"(!?)\[\[([^\]\[#|]+)#\^([A-Za-z0-9-]+)(?:\|([^\]]*))?\]\]")
-# Prompt-template literal: anchor wrapped in square brackets (3 or 2 closers).
-BRACKET_ANCHOR_RE = re.compile(r"(!?)\[\[([^\]\[#|]+)#\^\[([A-Za-z0-9-]+)\](\]\]|\])")
-# A block ID used directly as a note name.
-ANCHORLESS_ID_RE = re.compile(r"(!?)\[\[([a-z0-9-]+-ch\d+-\d+)\]\]")
+_EVIDENCE_ID = r"[a-z0-9-]+-ch\d+-\d+"
+_EVIDENCE_ID_RE = re.compile(_EVIDENCE_ID)
+_CITATION_RE = re.compile(rf"\^({_EVIDENCE_ID})")
+_BLOCK_LINK_RE = re.compile(
+    rf"(?P<embed>!)?\[\[(?:(?P<target>[^\]\[#|\r\n]+)#\^"
+    rf"(?:(?P<anchor>[A-Za-z0-9-]+)(?:\|(?P<alias>[^\]\r\n]*))?\]\]"
+    rf"|\[(?P<bracket>[A-Za-z0-9-]+)\]{{2,4}})|(?P<anchorless>{_EVIDENCE_ID})\]\])"
+)
+_SHORT_ANCHOR_RE = re.compile(r"-(ch\d+-\d+)$")
+OBSIDIAN_EMBED_OPEN_RE = re.compile(r"!\[\[")
+OBSIDIAN_LINK_RE = re.compile(r"!?\[\[[^\]\n]+\]\]")
+OBSIDIAN_BLOCK_ANCHOR_RE = re.compile(r"\^[a-z0-9-]+")
+
+_FRONTMATTER_OPEN = re.compile(r"\A---[ \t]*\r?\n")
+_FRONTMATTER_CLOSE = re.compile(r"^---[ \t]*(?:\r?\n|\Z)", re.MULTILINE)
+_PAGE_KEYS = ("title", "created", "updated", "confidence", "last_reinforced", "tier", "quality", "quality_notes", "scope", "author")
+REQUIRED_SECTIONS = ("Author's Words", "Source-grounded definition", "Specific Example", "Relations", "Evidence index")
+MIN_CONCEPT_LINES = 80
+MIN_BLOCK_EMBEDS = 2
+MIN_AUTHOR_QUOTES = 2
 
 SKIP_TOP_LEVEL = {"_legacy"}
 
@@ -46,6 +65,217 @@ DEAD_STATUSES = {
     "malformed_bracket_anchor",
     "malformed_anchorless_id",
 }
+
+
+@dataclass(frozen=True, slots=True)
+class BlockLink:
+    raw: str
+    start: int
+    end: int
+    target: str
+    anchor: str
+    embed: bool
+    alias: str | None
+    malformation: str = ""
+
+
+def iter_block_links(text: str, *, include_legacy: bool = False) -> Iterator[BlockLink]:
+    """Read evidence links in source order, separating aliases from anchors.
+
+    @cc [label:product] page-evidence-links
+    Embeds and links use the same target and anchor grammar. Aliases never
+    change the anchor. The repair path may also inspect legacy bracketed and
+    anchorless forms; these are never accepted as valid evidence links.
+    """
+    for match in _BLOCK_LINK_RE.finditer(text):
+        malformation = ""
+        target = (match["target"] or "").strip()
+        if match["bracket"]:
+            anchor = match["bracket"]
+            malformation = "malformed_bracket_anchor"
+        elif match["anchorless"]:
+            target = anchor = match["anchorless"]
+            malformation = "malformed_anchorless_id"
+        else:
+            anchor = match["anchor"]
+        if include_legacy or not malformation:
+            yield BlockLink(match[0], match.start(), match.end(), target, anchor, bool(match["embed"]), match["alias"], malformation)
+
+
+def render_block_link(target: str, anchor: str, *, embed: bool = False, alias: str | None = None) -> str:
+    bang = "!" if embed else ""
+    suffix = f"|{alias}" if alias is not None else ""
+    return f"{bang}[[{target}#^{anchor}{suffix}]]"
+
+
+def short_anchor(anchor: str) -> str:
+    match = _SHORT_ANCHOR_RE.search(anchor)
+    return match[1] if match else anchor
+
+
+def cited_block_ids(text: str) -> list[str]:
+    """Chapter-like citations, including bare caret references checked by Phase 5."""
+    ids = []
+    cursor = 0
+    for link in iter_block_links(text, include_legacy=True):
+        ids.extend(_CITATION_RE.findall(text, cursor, link.start))
+        if _EVIDENCE_ID_RE.fullmatch(link.anchor):
+            ids.append(link.anchor)
+        cursor = link.end
+    ids.extend(_CITATION_RE.findall(text, cursor))
+    return ids
+
+
+def iter_evidence_links(text: str) -> Iterator[BlockLink]:
+    return (link for link in iter_block_links(text) if _EVIDENCE_ID_RE.fullmatch(link.anchor))
+
+
+def block_embeds(text: str) -> list[str]:
+    return [link.anchor for link in iter_evidence_links(text) if link.embed]
+
+
+def split_page_frontmatter(text: str) -> tuple[str | None, str]:
+    """Split only an opening YAML block with a closing delimiter on its own line."""
+    if opening := _FRONTMATTER_OPEN.match(text):
+        if closing := _FRONTMATTER_CLOSE.search(text, opening.end()):
+            return text[opening.end():closing.start()], text[closing.end():]
+    return None, text
+
+
+def parse_frontmatter(text: str) -> dict[str, Any]:
+    import yaml
+
+    header, _ = split_page_frontmatter(text)
+    if header is None:
+        if _FRONTMATTER_OPEN.match(text):
+            raise ValueError("malformed YAML frontmatter")
+        raise ValueError("missing YAML frontmatter")
+    try:
+        data = yaml.safe_load(header)
+    except yaml.YAMLError as exc:
+        raise ValueError(str(exc)) from exc
+    if not isinstance(data, dict):
+        raise ValueError("YAML frontmatter did not parse to object")
+    return data
+
+
+def frontmatter_key_issues(data: dict[str, Any]) -> list[str]:
+    order = list(data)[:len(_PAGE_KEYS)]
+    issues = [] if tuple(order) == _PAGE_KEYS else [f"frontmatter key order mismatch: {order}"]
+    issues.extend(f"frontmatter missing {key}" for key in _PAGE_KEYS if key not in data)
+    return issues
+
+
+def _title_line(header: str | None) -> str:
+    return next((line for line in header.splitlines() if line.startswith("title:")), "") if header else ""
+
+
+def draft_title(header: str | None) -> str:
+    """Salvage a raw title scalar even when a legacy draft is not valid YAML."""
+    return _title_line(header).partition(":")[2].strip().strip('"').strip("'")
+
+
+def unquoted_title_line(text: str) -> str:
+    header, _ = split_page_frontmatter(text)
+    line = _title_line(header)
+    return line if not line.partition(":")[2].lstrip().startswith(('"', "'")) else ""
+
+
+def build_frontmatter(
+    title: str,
+    confidence: float,
+    tier: str,
+    author: str = "orchestrator",
+    scope: str = "private",
+    quality: float = 0.75,
+    quality_notes: str = "source-grounded extraction page generated from validated team presentations",
+) -> str:
+    import yaml
+
+    title = title.strip()
+    today = datetime.now().strftime("%Y-%m-%d")
+    fields = {
+        "created": today,
+        "updated": today,
+        "confidence": float(confidence),
+        "last_reinforced": today,
+        "tier": tier,
+        "quality": float(quality),
+        "quality_notes": quality_notes,
+        "scope": scope,
+        "author": author,
+    }
+    rest = yaml.safe_dump(fields, default_flow_style=False, sort_keys=False, allow_unicode=True)
+    # Titles are always quoted, even where YAML permits a bare scalar.
+    return f"---\ntitle: {json.dumps(title, ensure_ascii=False)}\n{rest}---\n"
+
+
+def page_sections(text: str) -> dict[str, str]:
+    _, body = split_page_frontmatter(text)
+    parts = re.split(r"^##[ \t]+(.+)$", body, flags=re.MULTILINE)
+    sections = {}
+    for index in range(1, len(parts), 2):
+        sections.setdefault(parts[index].strip(), parts[index + 1].strip())
+    return sections
+
+
+def author_quote_count(text: str) -> int:
+    return sum(
+        1 for line in text.splitlines()
+        if (quote := line.strip()).startswith(">") and "![[" not in quote and len(quote) >= 20
+    )
+
+
+def page_depth(text: str, sections: dict[str, str]) -> tuple[int, int, int]:
+    """Measure physical lines, evidence embeds, and quotes in Author's Words."""
+    return (
+        len(text.splitlines()),
+        len(block_embeds(text)),
+        author_quote_count(sections.get("Author's Words", "")),
+    )
+
+
+def depth_issues(line_count: int, embed_count: int, quote_count: int) -> list[str]:
+    issues = []
+    if line_count < MIN_CONCEPT_LINES:
+        issues.append(f"page has {line_count} lines; minimum is {MIN_CONCEPT_LINES}")
+    if embed_count < MIN_BLOCK_EMBEDS:
+        issues.append(f"page has {embed_count} block embeds; minimum is {MIN_BLOCK_EMBEDS}")
+    if quote_count < MIN_AUTHOR_QUOTES:
+        issues.append(f"Author's Words has {quote_count} substantial quote lines; minimum is {MIN_AUTHOR_QUOTES}")
+    return issues
+
+
+def provenance_issues(text: str) -> list[str]:
+    issues = []
+    if "derived_from::" in text:
+        issues.append("uses forbidden derived_from:: predicate")
+    if "extracted_from::" not in text:
+        issues.append("missing extracted_from:: provenance")
+    return issues
+
+
+def format_page(page: str) -> str:
+    """Format a page while preserving Obsidian syntax mdformat does not parse."""
+    import mdformat
+
+    before = (len(OBSIDIAN_EMBED_OPEN_RE.findall(page)), len(OBSIDIAN_BLOCK_ANCHOR_RE.findall(page)))
+    replacements: list[tuple[str, str]] = []
+
+    def protect(match: re.Match[str]) -> str:
+        token = f"DLOBSIDIANTOKEN{len(replacements):08d}X"
+        replacements.append((token, match[0]))
+        return token
+
+    protected = OBSIDIAN_LINK_RE.sub(protect, page)
+    protected = OBSIDIAN_BLOCK_ANCHOR_RE.sub(protect, protected)
+    formatted = mdformat.text(protected, extensions={"frontmatter"})
+    for token, original in replacements:
+        formatted = formatted.replace(token, original)
+    after = (len(OBSIDIAN_EMBED_OPEN_RE.findall(formatted)), len(OBSIDIAN_BLOCK_ANCHOR_RE.findall(formatted)))
+    if after != before:
+        raise RuntimeError(f"mdformat changed Obsidian constructs: embeds {before[0]}->{after[0]}, block anchors {before[1]}->{after[1]}")
+    return formatted
 
 
 @dataclass
@@ -61,7 +291,10 @@ class VaultIndex:
                 text = path.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 text = ""
-            self._anchor_cache[path] = set(re.findall(r"\^([A-Za-z0-9-]+)(?=\s|$)", text, flags=re.MULTILINE))
+            if path.parent.name == "chapters" and path.parent.parent.parent == self.wiki / "raw" / "papers":
+                self._anchor_cache[path] = {match["id"] for match in iter_block_definitions(text)}
+            else:
+                self._anchor_cache[path] = set(re.findall(r"\^([A-Za-z0-9-]+)(?=\s|$)", text))
         return self._anchor_cache[path]
 
     def anchor_owners(self, anchor: str, under: Path | None = None) -> list[Path]:
@@ -129,47 +362,19 @@ def resolve_target(index: VaultIndex, target: str) -> tuple[str, Path | None]:
 def check_text(index: VaultIndex, text: str) -> list[dict]:
     """All block-link findings in a markdown text."""
     findings: list[dict] = []
-    consumed: set[tuple[int, int]] = set()
-
-    for m in BRACKET_ANCHOR_RE.finditer(text):
-        consumed.add((m.start(), m.end()))
+    for link in iter_block_links(text, include_legacy=True):
+        path = None
+        status = link.malformation
+        if not status:
+            status, path = resolve_target(index, link.target)
+            if path is not None and link.anchor not in index.anchors(path):
+                status = "anchor_missing"
         findings.append(
             {
-                "raw": m.group(0),
-                "embed": m.group(1) == "!",
-                "target": m.group(2).strip(),
-                "anchor": m.group(3),
-                "status": "malformed_bracket_anchor",
-                "resolved_path": "",
-            }
-        )
-    for m in ANCHORLESS_ID_RE.finditer(text):
-        if any(s <= m.start() < e for s, e in consumed):
-            continue
-        consumed.add((m.start(), m.end()))
-        findings.append(
-            {
-                "raw": m.group(0),
-                "embed": m.group(1) == "!",
-                "target": m.group(2),
-                "anchor": m.group(2),
-                "status": "malformed_anchorless_id",
-                "resolved_path": "",
-            }
-        )
-    for m in BLOCK_LINK_RE.finditer(text):
-        if any(s <= m.start() < e for s, e in consumed):
-            continue
-        target, anchor = m.group(2).strip(), m.group(3)
-        status, path = resolve_target(index, target)
-        if status in {"ok", "suffix_match"} and path is not None and anchor not in index.anchors(path):
-            status = "anchor_missing"
-        findings.append(
-            {
-                "raw": m.group(0),
-                "embed": m.group(1) == "!",
-                "target": target,
-                "anchor": anchor,
+                "raw": link.raw,
+                "embed": link.embed,
+                "target": link.target,
+                "anchor": link.anchor,
                 "status": status,
                 "resolved_path": vault_ref(path, index.wiki) if path else "",
             }
