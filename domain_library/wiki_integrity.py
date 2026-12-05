@@ -299,9 +299,17 @@ class VaultIndex:
     by_stem: dict[str, list[Path]] = field(default_factory=dict)
     _anchor_cache: dict[Path, set[str]] = field(default_factory=dict)
     _anchor_owner_cache: dict[str, list[Path]] | None = None
+    _link_facts_cache: dict[Path, tuple[str, bool]] = field(default_factory=dict)
 
     def is_chapter(self, path: Path) -> bool:
         return path.parent.name == "chapters" and path.parent.parent.parent == self.wiki / "raw" / "papers"
+
+    def link_facts(self, path: Path) -> tuple[str, bool]:
+        """(vault_ref, is_chapter) of a resolved link target, memoized: a page's links land on a few chapter files."""
+        facts = self._link_facts_cache.get(path)
+        if facts is None:
+            facts = self._link_facts_cache[path] = (vault_ref(path, self.wiki), self.is_chapter(path))
+        return facts
 
     def anchors(self, path: Path) -> set[str]:
         if path not in self._anchor_cache:
@@ -395,8 +403,8 @@ def check_text(index: VaultIndex, text: str) -> list[dict]:
         if not status:
             status, path = resolve_target(index, link.target)
             if path is not None:
-                resolved = vault_ref(path, index.wiki)
-                if index.is_chapter(path) and link.target != resolved:
+                resolved, chapter = index.link_facts(path)
+                if chapter and link.target != resolved:
                     status = "noncanonical_target"
                 elif link.anchor not in index.anchors(path):
                     status = "anchor_missing"
