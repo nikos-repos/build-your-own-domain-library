@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 from collections.abc import Collection
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -437,20 +439,22 @@ def build_pages(wiki: Path, source_slug: str, force: bool, phase4_gate: dict[str
     failures: list[str] = []
     pending: dict[Path, bytes] = {}
 
+    # Render in concept order; a failure keeps its slot so the report lists failures in the same order.
+    slots: list[str | tuple[str, Path, bool, list[Presentation], list[str], str]] = []
     for concept_slug, concept in concepts.items():
         if not isinstance(concept, dict):
-            failures.append(f"{concept_slug}: concept payload is not an object")
+            slots.append(f"{concept_slug}: concept payload is not an object")
             continue
         if not SAFE_SLUG_RE.match(concept_slug) or not latex_slug_filter.is_clean_slug(concept_slug):
-            failures.append(f"{concept_slug}: unsafe or filtered concept slug")
+            slots.append(f"{concept_slug}: unsafe or filtered concept slug")
             continue
         blocks = concept_blocks(concept)
         if not blocks:
-            failures.append(f"{concept_slug}: no block IDs in confirmed concept")
+            slots.append(f"{concept_slug}: no block IDs in confirmed concept")
             continue
         evidence_blocks = [block_id for block_id in blocks if block_id in presentation_block_ids]
         if not evidence_blocks:
-            failures.append(f"{concept_slug}: no confirmed concept block IDs appear in team presentations")
+            slots.append(f"{concept_slug}: no confirmed concept block IDs appear in team presentations")
             continue
         relevant: list[Presentation] = []
         seen_units: set[str] = set()
@@ -460,26 +464,37 @@ def build_pages(wiki: Path, source_slug: str, force: bool, phase4_gate: dict[str
                     relevant.append(presentation)
                     seen_units.add(presentation.unit_id)
         if not relevant:
-            failures.append(f"{concept_slug}: no relevant team presentations found")
+            slots.append(f"{concept_slug}: no relevant team presentations found")
             continue
         page_path = out_dir / f"{concept_slug}.md"
         exists = page_path.exists() or page_path.is_symlink()
         if exists and not force:
-            failures.append(f"{concept_slug}: page already exists; rerun with --force only for intentional overwrite")
+            slots.append(f"{concept_slug}: page already exists; rerun with --force only for intentional overwrite")
             continue
-        page_text = wiki_integrity.format_page(render_page(source_slug, tenant, concept, relevant, evidence_blocks, refs))
-        payload = page_text.encode("utf-8")
-        validation = validate_page(page_text, page_path, wiki, tenant, source_slug, concept_slug, presentation_block_ids, chapter_block_ids, vault_index)
-        if validation["issues"]:
-            failures.extend(f"{concept_slug}: {issue}" for issue in validation["issues"])
-        page_rows.append({
-            **validation,
-            "exists": exists,
-            "size_bytes": len(payload),
-            "source_presentations": [rel(p.path, wiki) for p in relevant],
-            "evidence_blocks": evidence_blocks,
-        })
-        pending[page_path] = payload
+        slots.append((concept_slug, page_path, exists, relevant, evidence_blocks, render_page(source_slug, tenant, concept, relevant, evidence_blocks, refs)))
+
+    # mdformat is most of this phase and pure CPU per page: format in worker processes, consume in order.
+    rendered = [slot[-1] for slot in slots if not isinstance(slot, str)]
+    with ProcessPoolExecutor(max_workers=max(1, min(len(rendered), os.cpu_count() or 1))) as pool:
+        formatted = pool.map(wiki_integrity.format_page, rendered)
+        for slot in slots:
+            if isinstance(slot, str):
+                failures.append(slot)
+                continue
+            concept_slug, page_path, exists, relevant, evidence_blocks, _ = slot
+            page_text = next(formatted)
+            payload = page_text.encode("utf-8")
+            validation = validate_page(page_text, page_path, wiki, tenant, source_slug, concept_slug, presentation_block_ids, chapter_block_ids, vault_index)
+            if validation["issues"]:
+                failures.extend(f"{concept_slug}: {issue}" for issue in validation["issues"])
+            page_rows.append({
+                **validation,
+                "exists": exists,
+                "size_bytes": len(payload),
+                "source_presentations": [rel(p.path, wiki) for p in relevant],
+                "evidence_blocks": evidence_blocks,
+            })
+            pending[page_path] = payload
 
     if not failures and pending:
         out_dir.mkdir(parents=True, exist_ok=True)
