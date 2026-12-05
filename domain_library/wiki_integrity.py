@@ -38,8 +38,10 @@ from domain_library.common import pipeline_parser, write_json
 _EVIDENCE_ID = r"[a-z0-9-]+-ch\d+-\d+"
 _EVIDENCE_ID_RE = re.compile(_EVIDENCE_ID)
 _CITATION_RE = re.compile(rf"\^({_EVIDENCE_ID})")
+# Starts at the literal `[[` so the regex engine can jump between candidates; _block_links takes a
+# `!` right before it as the embed marker (a link ends in `]]`, so that `!` is never inside one).
 _BLOCK_LINK_RE = re.compile(
-    rf"(?P<embed>!)?\[\[(?:(?P<target>[^\]\[#|\r\n]+)#\^"
+    rf"\[\[(?:(?P<target>[^\]\[#|\r\n]+)#\^"
     rf"(?:(?P<anchor>[A-Za-z0-9-]+)(?:\|(?P<alias>[^\]\r\n]*))?\]\]"
     rf"|\[(?P<bracket>[A-Za-z0-9-]+)\]{{2,4}})|(?P<anchorless>{_EVIDENCE_ID})\]\])"
 )
@@ -105,6 +107,10 @@ def iter_block_links(text: str, *, include_legacy: bool = False) -> Iterator[Blo
 def _block_links(text: str) -> tuple[BlockLink, ...]:
     links = []
     for match in _BLOCK_LINK_RE.finditer(text):
+        start, end = match.span()
+        embed = start > 0 and text[start - 1] == "!"
+        if embed:
+            start -= 1
         malformation = ""
         target = (match["target"] or "").strip()
         if match["bracket"]:
@@ -115,7 +121,7 @@ def _block_links(text: str) -> tuple[BlockLink, ...]:
             malformation = "malformed_anchorless_id"
         else:
             anchor = match["anchor"]
-        links.append(BlockLink(match[0], match.start(), match.end(), target, anchor, bool(match["embed"]), match["alias"], malformation))
+        links.append(BlockLink(text[start:end], start, end, target, anchor, embed, match["alias"], malformation))
     return tuple(links)
 
 
