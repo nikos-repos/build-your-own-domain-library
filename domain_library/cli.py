@@ -8,15 +8,11 @@ import json
 import os
 import runpy
 import shutil
-import subprocess
 import sys
-import traceback
 from pathlib import Path
 
 from domain_library.paths import default_wiki
 from domain_library.common import configured_lanes, gate_path, load_domain_config, load_state, read_json, validate_slug, write_gate, write_state
-from domain_library.firecrawl_pdf_inspector import LOPDF_REVISION, PDF_INSPECTOR_REVISION, PDF_INSPECTOR_SCAN_STRATEGY, pdf_inspector_router_binary
-from domain_library.library_phase1_ocr import GLM_OCR_PARSER, PDF_INSPECTOR_PARSER
 from domain_library.phases import PHASE_IDS, PHASES, previous_pass, rerun_record
 
 RUNNERS = (
@@ -57,6 +53,8 @@ RUNNERS = (
     "wiki_integrity",
     "yaml_serializer",
 )
+# Phase 1 and its OCR client launch as a child process, as they always have.
+CHILD_RUNNERS = ("library_phase1_ocr", "glm_ocr")
 
 
 def checkout() -> Path:
@@ -66,6 +64,8 @@ def checkout() -> Path:
 
 def run(*parts: str) -> int:
     """Run a packaged module from the library root, for commands that operate on the checkout."""
+    import subprocess
+
     return subprocess.run([sys.executable, *parts], cwd=checkout()).returncode
 
 
@@ -86,6 +86,10 @@ def supported_python(version: tuple[int, int] = sys.version_info[:2]) -> bool:
 
 
 def pdf_inspector_router_check(root: Path) -> tuple[bool, str]:
+    import subprocess
+
+    from domain_library.firecrawl_pdf_inspector import LOPDF_REVISION, PDF_INSPECTOR_REVISION, PDF_INSPECTOR_SCAN_STRATEGY, pdf_inspector_router_binary
+
     binary = pdf_inspector_router_binary(root)
     if not binary.is_file():
         return False, f"missing {binary.relative_to(root)}; build with cargo build --locked --release in _meta/pdf-inspector-router"
@@ -120,6 +124,10 @@ def pdf_inspector_router_check(root: Path) -> tuple[bool, str]:
 
 
 def doctor(args: argparse.Namespace) -> int:
+    import subprocess
+
+    from domain_library.library_phase1_ocr import PDF_INSPECTOR_PARSER
+
     root = checkout()
     checks: list[tuple[str, bool, str]] = []
     checks.append(("Python >= 3.12", supported_python(), sys.version.split()[0]))
@@ -185,12 +193,15 @@ def run_runner(args: argparse.Namespace) -> int:
     Same argv, cwd, module search order and exit code as a `python -m` child, so the runner resolves
     its own --wiki (an explicit, possibly relative path; otherwise WIKI_PATH or the enclosing library
     root). It runs in this process only when that is the code a child would import: the caller's
-    directory holds no other domain_library and this CLI has not loaded the runner (Phase 1 has, so
-    it stays a child). A runner's uncaught exception prints its traceback and exits 1, as a child's.
+    directory holds no other domain_library and this CLI has not loaded the runner. Phase 1 and its
+    OCR client (CHILD_RUNNERS) always run as a child. A runner's uncaught exception prints its
+    traceback and exits 1, as a child's.
     """
     module = f"domain_library.{args.runner}"
     local = Path.cwd() / "domain_library"
-    if module in sys.modules or (local.exists() and local.resolve() != Path(__file__).resolve().parent):
+    if args.runner in CHILD_RUNNERS or module in sys.modules or (local.exists() and local.resolve() != Path(__file__).resolve().parent):
+        import subprocess
+
         return subprocess.run([sys.executable, "-m", module, *args.arguments]).returncode
     sys.argv = [module, *args.arguments]
     if not sys.flags.safe_path:  # `python -m` searches the caller's directory first unless -P/PYTHONSAFEPATH
@@ -198,6 +209,8 @@ def run_runner(args: argparse.Namespace) -> int:
     try:
         runpy.run_module(module, run_name="__main__", alter_sys=True)
     except Exception:
+        import traceback
+
         traceback.print_exc()
         return 1
     return 0
@@ -293,52 +306,58 @@ def rerun(args: argparse.Namespace) -> int:
     return 0
 
 
-def parser() -> argparse.ArgumentParser:
+def parser(only_run: bool = False) -> argparse.ArgumentParser:
+    """The CLI parser; `only_run` builds just `run`, the per-step hot path, so the other commands'
+    modules (Phase 1 among them) stay unloaded."""
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="command", required=True)
-    p = sub.add_parser("doctor")
-    p.add_argument("--parser", choices=(PDF_INSPECTOR_PARSER, GLM_OCR_PARSER), default=PDF_INSPECTOR_PARSER)
-    p.add_argument("--no-secrets", action="store_true", help="CI mode: do not require an OCR key")
-    p.set_defaults(func=doctor)
-    p = sub.add_parser("start", help="run parser-aware Phase 1 PDF intake")
-    p.add_argument("--pdf", required=True)
-    p.add_argument("--slug", required=True)
-    p.add_argument(
-        "--parser",
-        choices=(PDF_INSPECTOR_PARSER, GLM_OCR_PARSER),
-        default=PDF_INSPECTOR_PARSER,
-        help="PDF parser (default: %(default)s = local parse with automatic GLM-OCR fallback for pages it cannot parse cleanly); glm-ocr sends every page to OCR",
-    )
-    p.add_argument("--title", default="")
-    p.add_argument("--author", default="")
-    p.set_defaults(func=start)
-    p = sub.add_parser("next")
-    p.add_argument("--slug", required=True)
-    p.set_defaults(func=next_command)
-    p = sub.add_parser("status")
-    p.add_argument("--slug")
-    p.set_defaults(func=status)
+    if not only_run:
+        from domain_library.library_phase1_ocr import GLM_OCR_PARSER, PDF_INSPECTOR_PARSER
+
+        p = sub.add_parser("doctor")
+        p.add_argument("--parser", choices=(PDF_INSPECTOR_PARSER, GLM_OCR_PARSER), default=PDF_INSPECTOR_PARSER)
+        p.add_argument("--no-secrets", action="store_true", help="CI mode: do not require an OCR key")
+        p.set_defaults(func=doctor)
+        p = sub.add_parser("start", help="run parser-aware Phase 1 PDF intake")
+        p.add_argument("--pdf", required=True)
+        p.add_argument("--slug", required=True)
+        p.add_argument(
+            "--parser",
+            choices=(PDF_INSPECTOR_PARSER, GLM_OCR_PARSER),
+            default=PDF_INSPECTOR_PARSER,
+            help="PDF parser (default: %(default)s = local parse with automatic GLM-OCR fallback for pages it cannot parse cleanly); glm-ocr sends every page to OCR",
+        )
+        p.add_argument("--title", default="")
+        p.add_argument("--author", default="")
+        p.set_defaults(func=start)
+        p = sub.add_parser("next")
+        p.add_argument("--slug", required=True)
+        p.set_defaults(func=next_command)
+        p = sub.add_parser("status")
+        p.add_argument("--slug")
+        p.set_defaults(func=status)
     p = sub.add_parser("run", help="run a packaged pipeline command")
     p.add_argument("runner", choices=RUNNERS)
     p.add_argument("arguments", nargs=argparse.REMAINDER)
     p.set_defaults(func=run_runner)
-    p = sub.add_parser(
-        "restart",
-        help="delete one ingest's generated state so a different PDF can reuse its slug; refused while concept pages cite the slug",
-    )
-    p.add_argument("--slug", required=True)
-    p.add_argument("--yes", action="store_true")
-    p.set_defaults(func=restart)
-    p = sub.add_parser("rerun", help="mark one phase and later gates stale without deleting artifacts")
-    p.add_argument("--slug", required=True)
-    p.add_argument("--from", dest="from_phase", choices=PHASE_IDS, required=True)
-    p.add_argument("--yes", action="store_true")
-    p.set_defaults(func=rerun)
+    if not only_run:
+        p = sub.add_parser(
+            "restart",
+            help="delete one ingest's generated state so a different PDF can reuse its slug; refused while concept pages cite the slug",
+        )
+        p.add_argument("--slug", required=True)
+        p.add_argument("--yes", action="store_true")
+        p.set_defaults(func=restart)
+        p = sub.add_parser("rerun", help="mark one phase and later gates stale without deleting artifacts")
+        p.add_argument("--slug", required=True)
+        p.add_argument("--from", dest="from_phase", choices=PHASE_IDS, required=True)
+        p.add_argument("--yes", action="store_true")
+        p.set_defaults(func=rerun)
     return ap
 
 
 def main() -> int:
-    args = parser().parse_args()
+    args = parser(only_run=sys.argv[1:2] == ["run"]).parse_args()
     try:
         return args.func(args)
     except (ValueError, FileNotFoundError) as exc:
