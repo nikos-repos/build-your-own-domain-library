@@ -100,7 +100,7 @@ points in the progress chart, measured the same way for every commit: median of 
 | 4 | `0bf9871` | perf(pages): format phase 5 pages in a process pool | 4.221 | 1.235 |
 | 5 | `7243ccc` | perf(minhash): compare only blocks that share a shingle | 3.905 | 1.237 |
 | 6 | `8262d86` | perf(minhash): sign blocks in worker processes | 2.858 | 1.235 |
-| 7 | `15a30dd` | perf(source-index): match classify keywords with one compiled regex per list | 2.717 | 1.228 |
+| 7 | `15a30dd` † | perf(source-index): match classify keywords with one compiled regex per list | 2.717 | 1.228 |
 | 8 | `34c5929` | perf(integrity): resolve each link target once per checked text | 2.459 | 1.204 |
 | 9 | `54a6a10` | perf(pages): validate phase 5 pages in the formatting workers | 2.437 | 1.242 |
 | 10 | `8dc58b5` | fix(pages): keep ordered token restore when a page holds token-shaped text | 2.467 | 1.245 |
@@ -108,10 +108,10 @@ points in the progress chart, measured the same way for every commit: median of 
 | 12 | `5617686` | perf(common): resolve each reported path once per runner | 1.894 | 0.753 |
 | 13 | `6415296` | perf(integrity): parse a page's block links once per text | 1.810 | 0.741 |
 | 14 | `886da6c` | perf(grounding): tokenize lexical overlap texts once | 1.800 | 0.743 |
-| 15 | `a3989b9` | perf(common): start the costliest parallel items first | 1.787 | 0.745 |
+| 15 | `a3989b9` † | perf(common): start the costliest parallel items first | 1.787 | 0.745 |
 | 16 | `4d44a3c` | perf(pages): format each distinct page section once | 1.623 | 0.729 |
 | 17 | `891ee9a` | perf(minhash): screen pairs on 32 permutations before full signatures | 1.591 | 0.724 |
-| 18 | `5985bb4` | perf(pages): load mdformat once before forking page workers | 1.544 | 0.710 |
+| 18 | `5985bb4` † | perf(pages): load mdformat once before forking page workers | 1.544 | 0.710 |
 | 19 | `118fad5` | perf(common): cache rel() results per process | 1.528 | 0.706 |
 | 20 | `2ba4d66` | perf(cli): keep the run path free of other commands' imports | 1.441 | 0.639 |
 | 21 | `b758465` | perf(core): define records as NamedTuples to keep inspect off every launch | 1.388 | 0.604 |
@@ -119,6 +119,8 @@ points in the progress chart, measured the same way for every commit: median of 
 | 23 | `222737d` | fix(pages): never cut a page inside its front matter | 1.363 | 0.580 |
 
 a single point can move by 0.05–0.2 s from one run to the next; the keep decisions used interleaved measurements, not this series.
+
+† kept on paired evidence, not on the spread rule below. `a3989b9`: over 10 pairs its phase 5 median gain (0.030 s) was smaller than phase 5's run-to-run spread (0.061–0.072 s); phase 5 was faster in 9 of 10 pairs and the total in 10 of 10. `15a30dd`: its total gain (0.226 s, 7.2%) beat the candidate's spread (0.100 s) but not the reference's (0.264 s); the total was faster in all 6 pairs (median 0.206 s). `5985bb4`: over 10 pairs its phase 5 gain (0.044 s large, 0.011 s small) beat the candidate's large spread (0.016 s) but not the reference's (0.062 s), and on small it beat neither; phase 5 was faster in 10 of 10 pairs on both corpora.
 
 ## how outputs stayed identical
 
@@ -149,7 +151,7 @@ a single point can move by 0.05–0.2 s from one run to the next; the keep decis
 - **corpora.** the large corpus is a commercial book, snapshotted after phase 1.5. it is kept local and gitignored; it is never committed or quoted. the small corpus is built from `tests/fixtures.py` content. both run 2.1 → post.
 - **replayed operator inputs.** the steps that need a person or agents are replayed from frozen files: the chapter boundaries for 2.1, the 3.3 dispatch result with every lane's markdown and schema output, the phase 4 concept selection, and the audit acknowledgements.
 - **one fresh library per run,** built from `git archive HEAD` plus the snapshot, so phase 2's unchanged-input shortcut never skips work.
-- **paired runs.** reference and candidate code alternate run by run, each leading half the pairs, with libraries on tmpfs: on the wsl disk any step randomly gained ~100 ms of writeback stall. a change was kept only if its target phase improved at least 5% beyond the run-to-run spread, the total did not get worse (round 1 also required the total to improve 5%), golden outputs matched, and `python -m tests` passed. changes that missed the bar were reverted and logged.
+- **paired runs.** reference and candidate code alternate run by run, each leading half the pairs, with libraries on tmpfs: on the wsl disk any step randomly gained ~100 ms of writeback stall. a change was kept only if its target phase improved at least 5% beyond the run-to-run spread, the total did not get worse (round 1 also required the total to improve 5%), golden outputs matched, and `python -m tests` passed. the three commits marked † in the table were kept on paired evidence instead; every other change that missed the bar was reverted and logged.
 - the harness lives with the book under the gitignored `docs/maintainers/bench/`.
 
 ## what is left
