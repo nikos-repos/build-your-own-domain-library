@@ -97,17 +97,19 @@ def read_json(path: Path) -> dict[str, Any]:
 
 @cache
 def _resolved(path: Path) -> Path:
-    """Path.resolve(), once per path per process.
-
-    @cc [label:ceiling] resolve-once-per-process
-    A runner never creates or retargets a symlink and never changes directory, so a path's
-    realpath cannot change while it runs; rel() calls this for every reported path.
-    until: a runner creates symlinks or calls os.chdir
-    """
+    """Path.resolve(), once per path per process (see rel)."""
     return path.resolve()
 
 
+@cache
 def rel(path: Path, root: Path) -> str:
+    """`path` relative to `root`, both resolved; `path` as given when that fails. Once per pair per process.
+
+    @cc [label:ceiling] resolve-once-per-process
+    A runner never creates or retargets a symlink and never changes directory, so a path's
+    realpath, and so its relation to the root, cannot change while it runs.
+    until: a runner creates symlinks or calls os.chdir
+    """
     try:
         return str(_resolved(path).relative_to(_resolved(root)))
     except Exception:
