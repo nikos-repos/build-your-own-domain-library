@@ -12,16 +12,14 @@ import json
 import re
 import shutil
 import sys
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from domain_library.chapter_format import chapter_filename, parse_unit, render_frontmatter
 from domain_library.common import write_json
-from typing import Any
+from typing import Any, NamedTuple
 
 
-@dataclass(frozen=True)
-class Boundary:
+class Boundary(NamedTuple):
     chapter: int
     title: str
     line_start: int

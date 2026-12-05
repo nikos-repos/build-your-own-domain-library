@@ -6,8 +6,8 @@ import argparse
 import json
 import re
 from collections.abc import Iterable, Iterator
-from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 
 _BLOCK_SLUG = r"[A-Za-z0-9][A-Za-z0-9._-]*"
@@ -183,8 +183,8 @@ def chapter_number_from_name(path: Path, *, include_fallback: bool = False) -> i
     return None
 
 
-@dataclass(frozen=True, order=True)
-class ExtractionUnit:
+class ExtractionUnit(NamedTuple):
+    """Fields compare in this order, so units sort by chapter, then part."""
     sort_chapter: int
     sort_part: int
     unit_id: str
@@ -250,7 +250,7 @@ def main() -> None:
     args = ap.parse_args()
     units = discover_units(args.chapters_dir, args.slug)
     if args.json:
-        print(json.dumps([asdict(u) for u in units], indent=2))
+        print(json.dumps([u._asdict() for u in units], indent=2))
     else:
         for u in units:
             part = f" part={u.part_num}" if u.part_num is not None else ""

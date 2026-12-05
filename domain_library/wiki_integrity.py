@@ -27,11 +27,10 @@ import json
 import re
 import sys
 from collections.abc import Iterator
-from dataclasses import dataclass, field
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from domain_library.chapter_format import iter_block_definitions
 from domain_library.common import pipeline_parser, write_json
@@ -73,8 +72,7 @@ DEAD_STATUSES = {
 }
 
 
-@dataclass(frozen=True, slots=True)
-class BlockLink:
+class BlockLink(NamedTuple):
     raw: str
     start: int
     end: int
@@ -351,13 +349,13 @@ def format_page(page: str) -> str:
     return formatted
 
 
-@dataclass
 class VaultIndex:
-    wiki: Path
-    by_stem: dict[str, list[Path]] = field(default_factory=dict)
-    _anchor_cache: dict[Path, set[str]] = field(default_factory=dict)
-    _anchor_owner_cache: dict[str, list[Path]] | None = None
-    _link_facts_cache: dict[Path, tuple[str, bool]] = field(default_factory=dict)
+    def __init__(self, wiki: Path) -> None:
+        self.wiki = wiki
+        self.by_stem: dict[str, list[Path]] = {}
+        self._anchor_cache: dict[Path, set[str]] = {}
+        self._anchor_owner_cache: dict[str, list[Path]] | None = None
+        self._link_facts_cache: dict[Path, tuple[str, bool]] = {}
 
     def is_chapter(self, path: Path) -> bool:
         return path.parent.name == "chapters" and path.parent.parent.parent == self.wiki / "raw" / "papers"

@@ -11,7 +11,6 @@ import argparse
 import json
 import re
 from collections.abc import Collection
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from domain_library.common import (
@@ -32,7 +31,7 @@ from domain_library.common import (
     worker_pool,
     write_json,
 )
-from typing import Any
+from typing import Any, NamedTuple
 
 
 from domain_library import latex_slug_filter
@@ -56,8 +55,7 @@ PAGE_SECTIONS = [
 ]
 
 
-@dataclass
-class Presentation:
+class Presentation(NamedTuple):
     unit_id: str
     path: Path
     text: str
