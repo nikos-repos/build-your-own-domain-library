@@ -16,15 +16,19 @@ import json
 import os
 import re
 import tempfile
+from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime, timezone
+from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from domain_library.paths import default_wiki
 
 # Shared slop/placeholder detector for phase 3.4/3.5/5 output validators. audit: ponytail-20260624
 SLOP_RE = re.compile(r"\b(TODO|FIXME|PLACEHOLDER|Lorem ipsum)\b|\[(?:insert|TODO|PLACEHOLDER)[^\]]*\]|as an AI language model|I cannot access", re.IGNORECASE)
 SLUG_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
+T = TypeVar("T")
+R = TypeVar("R")
 
 
 def validate_slug(slug: str) -> str:
@@ -35,6 +39,38 @@ def validate_slug(slug: str) -> str:
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def worker_pool(size: int, initializer: Callable[..., object] | None = None, initargs: tuple[Any, ...] = ()) -> Any:
+    """Up to `size` worker processes, one per CPU at most, for pool_map; use as a context manager,
+    and several maps can share it.
+
+    `initializer(*initargs)` runs once per worker, to hand it shared read-only context.
+    """
+    from concurrent.futures import ProcessPoolExecutor  # ~13 ms of imports only the callers that fan out pay
+
+    return ProcessPoolExecutor(max_workers=max(1, min(size, os.cpu_count() or 1)), initializer=initializer, initargs=initargs)
+
+
+def pool_map(pool: Any, fn: Callable[[T], R], items: Sequence[T], cost: Callable[[T], float] | None = None) -> Iterator[R]:
+    """Yield fn(item) for each item, in input order, computed in the pool's workers.
+
+    With `cost`, the costliest items start first so one late giant does not finish alone.
+
+    @cc [label:architecture] parallel-map-pure-cpu
+    Only for CPU-bound work that writes nothing: fn, the items and the pool's initargs must pickle,
+    and a result may depend only on its item, the initargs and inputs that stay unchanged while the
+    pool runs, so scheduling never changes an output. Work still pending when the iterator is
+    closed is cancelled.
+    """
+    start_order = sorted(range(len(items)), key=lambda index: -cost(items[index])) if cost else range(len(items))
+    futures = {index: pool.submit(fn, items[index]) for index in start_order}
+    try:
+        for index in range(len(items)):
+            yield futures[index].result()
+    finally:
+        for future in futures.values():
+            future.cancel()
 
 
 def write_json(path: Path, data: dict[str, Any]) -> None:
@@ -59,9 +95,23 @@ def read_json(path: Path) -> dict[str, Any]:
     return data
 
 
+@cache
+def _resolved(path: Path) -> Path:
+    """Path.resolve(), once per path per process (see rel)."""
+    return path.resolve()
+
+
+@cache
 def rel(path: Path, root: Path) -> str:
+    """`path` relative to `root`, both resolved; `path` as given when that fails. Once per pair per process.
+
+    @cc [label:ceiling] resolve-once-per-process
+    A runner never creates or retargets a symlink and never changes directory, so a path's
+    realpath, and so its relation to the root, cannot change while it runs.
+    until: a runner creates symlinks or calls os.chdir
+    """
     try:
-        return str(path.resolve().relative_to(root.resolve()))
+        return str(_resolved(path).relative_to(_resolved(root)))
     except Exception:
         return str(path)
 

@@ -6,6 +6,7 @@ import argparse
 import json
 import re
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from domain_library.common import pipeline_parser, rel, utc_now, validate_slug, write_json
 from typing import Any
@@ -96,6 +97,31 @@ CODE_DATA_PATTERNS = [
 SOURCE_JSON_RE = re.compile(r"<!--\s*source_index_json\s*\n(?P<json>.*?)\n\s*-->", re.DOTALL)
 
 
+def keyword_matcher(keywords: list[str]) -> Callable[[str], bool]:
+    """Whether lowercased text holds any keyword: a word-like keyword as a whole phrase, any other
+    keyword as a plain lowercase substring.
+
+    Word-like phrases start and end with [a-z0-9], so \\b on both sides is exactly the
+    (?<!\\w)/(?!\\w) guard, and one alternation between them lets the regex engine scan once.
+    """
+    phrases: list[str] = []
+    substrings: list[str] = []
+    for keyword in keywords:
+        phrase = keyword.strip().lower()
+        if re.fullmatch(r"[a-z0-9]+(?: [a-z0-9]+)*", phrase):
+            phrases.append(re.escape(phrase))
+        else:
+            substrings.append(keyword.lower())
+    pattern = re.compile(rf"\b(?:{'|'.join(phrases)})\b")
+    return lambda text: pattern.search(text) is not None or any(substring in text for substring in substrings)
+
+
+HAS_DEFINITION_KEYWORD = keyword_matcher(DEFINITION_KEYWORDS)
+HAS_EXAMPLE_KEYWORD = keyword_matcher(EXAMPLE_KEYWORDS)
+HAS_WARNING_KEYWORD = keyword_matcher(WARNING_KEYWORDS)
+HAS_HISTORICAL_KEYWORD = keyword_matcher(HISTORICAL_KEYWORDS)
+
+
 from domain_library.phases import PhaseRun, run_phase
 
 
@@ -113,18 +139,18 @@ def classify(text: str) -> str:
         return "Examples / Figures"
     if re.search(r"^[A-Z][A-Za-z\s\-/]+:\s", stripped) and word_count >= 5:
         return "Definitions"
-    if word_count >= 8 and any(has_keyword(t, keyword) for keyword in DEFINITION_KEYWORDS):
+    if word_count >= 8 and HAS_DEFINITION_KEYWORD(t):
         return "Definitions"
     if word_count >= 5 and re.search(r"\b(is defined as|is known as|also called|refers to)\b", t):
         return "Definitions"
-    if word_count >= 5 and any(has_keyword(t, keyword) for keyword in WARNING_KEYWORDS):
+    if word_count >= 5 and HAS_WARNING_KEYWORD(t):
         return "Warnings / Caveats"
-    if any(has_keyword(t, keyword) for keyword in HISTORICAL_KEYWORDS):
+    if HAS_HISTORICAL_KEYWORD(t):
         return "Historical / Empirical References"
     if re.search(r"\b(Figure|Table|Algorithm|Listing|Example)\s+[\d\-]+", text):
         return "Examples / Figures"
     if word_count >= 8:
-        if any(has_keyword(t, keyword) for keyword in EXAMPLE_KEYWORDS):
+        if HAS_EXAMPLE_KEYWORD(t):
             return "Examples / Figures"
         if re.search(r"\d+\.\d+", text) or re.search(r"\d+%", text) or re.search(r"\$\d+", text):
             return "Examples / Figures"
@@ -144,13 +170,6 @@ def classify(text: str) -> str:
         if re.search(r"\b(data|dataset|sample|observation|empirical|measurement|performance|result|finding)\b", t):
             return "Historical / Empirical References"
     return "Transitional / Structural"
-
-
-def has_keyword(text: str, keyword: str) -> bool:
-    phrase = keyword.strip().lower()
-    if re.fullmatch(r"[a-z0-9]+(?: [a-z0-9]+)*", phrase):
-        return re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", text) is not None
-    return keyword.lower() in text
 
 
 def title_for_unit(path: Path, fallback: str) -> str:

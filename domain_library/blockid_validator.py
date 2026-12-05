@@ -16,10 +16,11 @@ Usage:
 import argparse
 import json
 import sys
+from functools import partial
 from pathlib import Path
 from domain_library.chapter_format import block_pattern, block_text
-from domain_library.common import write_json
-from domain_library._minhash import estimated_jaccard, signature, words
+from domain_library.common import pool_map, worker_pool, write_json
+from domain_library._minhash import PERMUTATIONS, estimated_jaccard, shingles, signature, words
 from typing import Set, List, Dict
 
 
@@ -115,20 +116,44 @@ def collect_block_texts(chapter_paths: List[Path], slug: str) -> Dict[str, str]:
     return blocks
 
 
+# Permutations every shingle-sharing pair is screened on before its blocks get the rest.
+SCREEN_SEEDS = 32
+
+
 def duplicate_suspects(chapter_paths: List[Path], slug: str, threshold: float = 0.85) -> List[dict]:
-    """Find same-slug near-duplicate blocks without affecting validity."""
-    signatures = [
-        (block_id, signature(tokens))
+    """Find same-slug near-duplicate blocks without affecting validity.
+
+    For a threshold above 0 (callers use the default): two MinHash minima are equal only when both
+    blocks hold that shingle (short of a SHA-1 collision), so a pair sharing no shingle estimates 0
+    and is never a suspect: only shingle-sharing pairs are compared, in the all-pairs order. A pair
+    whose first SCREEN_SEEDS minima already differ more often than the threshold allows over all
+    permutations cannot reach it either, so only blocks of pairs that survive that screen are signed
+    on the remaining permutations.
+    """
+    blocks = [
+        (block_id, shingles(tokens))
         for block_id, text in sorted(collect_block_texts(chapter_paths, slug).items())
         if len(tokens := words(text)) >= 20
     ]
+    owners: Dict[bytes, List[int]] = {}
+    for index, (_, block_shingles) in enumerate(blocks):
+        for shingle in block_shingles:
+            owners.setdefault(shingle, []).append(index)
+    pairs = sorted({(left, right) for indexes in owners.values() for position, left in enumerate(indexes) for right in indexes[position + 1:]})
+    if not pairs:
+        return []
+    allowed = PERMUTATIONS - next(matches for matches in range(PERMUTATIONS + 1) if matches / PERMUTATIONS >= threshold)
+    signed = sorted({index for pair in pairs for index in pair})
+    with worker_pool(len(signed)) as pool:
+        head = dict(zip(signed, pool_map(pool, partial(signature, seeds=slice(SCREEN_SEEDS)), [blocks[index][1] for index in signed], cost=len)))
+        survivors = [(left, right) for left, right in pairs if sum(a != b for a, b in zip(head[left], head[right])) <= allowed]
+        rest = sorted({index for pair in survivors for index in pair})
+        tail = dict(zip(rest, pool_map(pool, partial(signature, seeds=slice(SCREEN_SEEDS, None)), [blocks[index][1] for index in rest], cost=len)))
     suspects: List[dict] = []
-    # ponytail: all-pairs comparison is sufficient for a few thousand blocks; add banded LSH only when profiling proves it necessary.
-    for index, (left_id, left_signature) in enumerate(signatures):
-        for right_id, right_signature in signatures[index + 1:]:
-            similarity = estimated_jaccard(left_signature, right_signature)
-            if similarity >= threshold:
-                suspects.append({"a": left_id, "b": right_id, "similarity": round(similarity, 4)})
+    for left, right in survivors:
+        similarity = estimated_jaccard(head[left] + tail[left], head[right] + tail[right])
+        if similarity >= threshold:
+            suspects.append({"a": blocks[left][0], "b": blocks[right][0], "similarity": round(similarity, 4)})
     return suspects
 
 

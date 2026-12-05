@@ -145,7 +145,7 @@ def validate_manifest(manifest_path: Path, chapters_dir: Path, slug: str, expect
         raise RuntimeError(f"manifest has {len(chapters)} chapters but discovered {len(units)} units")
     return {
         "manifest": manifest,
-        "units": [u.__dict__ for u in units],
+        "units": [u._asdict() for u in units],
         "unit_count": len(units),
     }
 

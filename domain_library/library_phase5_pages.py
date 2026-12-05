@@ -11,7 +11,6 @@ import argparse
 import json
 import re
 from collections.abc import Collection
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from domain_library.common import (
@@ -23,14 +22,16 @@ from domain_library.common import (
     gate_path,
     load_domain_config,
     pipeline_parser,
+    pool_map,
     read_json,
     rel,
     resolve_path,
     utc_now,
     validate_slug,
+    worker_pool,
     write_json,
 )
-from typing import Any
+from typing import Any, NamedTuple
 
 
 from domain_library import latex_slug_filter
@@ -54,8 +55,7 @@ PAGE_SECTIONS = [
 ]
 
 
-@dataclass
-class Presentation:
+class Presentation(NamedTuple):
     unit_id: str
     path: Path
     text: str
@@ -410,6 +410,21 @@ def log_pages_created(wiki: Path, source_slug: str, page_paths: Collection[Path]
     append_log(wiki, "create", f"{len(page_paths)} concept page(s) for `{source_slug}`: {pages}", RUNNER)
 
 
+# Read-only validation context of a page worker, set once per worker process by init_page_worker.
+_worker_context: dict[str, Any] = {}
+
+
+def init_page_worker(context: dict[str, Any]) -> None:
+    _worker_context.update(context)
+
+
+def check_and_validate(job: tuple[str, Path, str, str]) -> dict[str, Any]:
+    """Check a formatted page kept its Obsidian constructs, then validate it."""
+    concept_slug, page_path, rendered, page_text = job
+    wiki_integrity.check_formatted(rendered, page_text)
+    return validate_page(page_text, page_path, concept_slug=concept_slug, **_worker_context)
+
+
 def build_pages(wiki: Path, source_slug: str, force: bool, phase4_gate: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     """Validate every rendered page before publishing any of the batch.
 
@@ -423,7 +438,7 @@ def build_pages(wiki: Path, source_slug: str, force: bool, phase4_gate: dict[str
     block_map = block_to_presentations(presentations)
     presentation_block_ids = set(block_map)
     refs = chapter_ref_map(wiki, source_slug)
-    chapter_block_ids = refs.keys()
+    chapter_block_ids = set(refs)
     if not chapter_block_ids:
         raise RuntimeError("no chapter block IDs found for Phase 5 validation")
     vault_index = wiki_integrity.build_vault_index(wiki)
@@ -437,20 +452,22 @@ def build_pages(wiki: Path, source_slug: str, force: bool, phase4_gate: dict[str
     failures: list[str] = []
     pending: dict[Path, bytes] = {}
 
+    # Render in concept order; a failure keeps its slot so the report lists failures in the same order.
+    slots: list[str | tuple[str, Path, bool, list[Presentation], list[str], str]] = []
     for concept_slug, concept in concepts.items():
         if not isinstance(concept, dict):
-            failures.append(f"{concept_slug}: concept payload is not an object")
+            slots.append(f"{concept_slug}: concept payload is not an object")
             continue
         if not SAFE_SLUG_RE.match(concept_slug) or not latex_slug_filter.is_clean_slug(concept_slug):
-            failures.append(f"{concept_slug}: unsafe or filtered concept slug")
+            slots.append(f"{concept_slug}: unsafe or filtered concept slug")
             continue
         blocks = concept_blocks(concept)
         if not blocks:
-            failures.append(f"{concept_slug}: no block IDs in confirmed concept")
+            slots.append(f"{concept_slug}: no block IDs in confirmed concept")
             continue
         evidence_blocks = [block_id for block_id in blocks if block_id in presentation_block_ids]
         if not evidence_blocks:
-            failures.append(f"{concept_slug}: no confirmed concept block IDs appear in team presentations")
+            slots.append(f"{concept_slug}: no confirmed concept block IDs appear in team presentations")
             continue
         relevant: list[Presentation] = []
         seen_units: set[str] = set()
@@ -460,16 +477,43 @@ def build_pages(wiki: Path, source_slug: str, force: bool, phase4_gate: dict[str
                     relevant.append(presentation)
                     seen_units.add(presentation.unit_id)
         if not relevant:
-            failures.append(f"{concept_slug}: no relevant team presentations found")
+            slots.append(f"{concept_slug}: no relevant team presentations found")
             continue
         page_path = out_dir / f"{concept_slug}.md"
         exists = page_path.exists() or page_path.is_symlink()
         if exists and not force:
-            failures.append(f"{concept_slug}: page already exists; rerun with --force only for intentional overwrite")
+            slots.append(f"{concept_slug}: page already exists; rerun with --force only for intentional overwrite")
             continue
-        page_text = wiki_integrity.format_page(render_page(source_slug, tenant, concept, relevant, evidence_blocks, refs))
+        slots.append((concept_slug, page_path, exists, relevant, evidence_blocks, render_page(source_slug, tenant, concept, relevant, evidence_blocks, refs)))
+
+    # mdformat is most of this phase, and pages repeat their presentations' sections: format each
+    # distinct page piece once (largest first), then check and validate whole pages, both stages on
+    # one set of workers.
+    jobs = [(slot[0], slot[1], slot[-1]) for slot in slots if not isinstance(slot, str)]
+    pieces = [wiki_integrity.page_pieces(rendered) for _, _, rendered in jobs]
+    distinct = list(dict.fromkeys(piece for page in pieces for piece in page))
+    context = {
+        "wiki": wiki,
+        "tenant": tenant,
+        "source_slug": source_slug,
+        "presentation_block_ids": presentation_block_ids,
+        "chapter_block_ids": chapter_block_ids,
+        "vault_index": vault_index,
+    }
+    if distinct:
+        wiki_integrity.preload_formatter()  # before the fork: workers inherit a loaded mdformat
+    with worker_pool(len(jobs), init_page_worker, (context,)) as pool:
+        formatted = dict(zip(distinct, pool_map(pool, wiki_integrity.format_piece, distinct, cost=len)))
+        checks = [(*job, wiki_integrity.join_pieces([formatted[piece] for piece in page])) for job, page in zip(jobs, pieces)]
+        validations = list(pool_map(pool, check_and_validate, checks, cost=lambda check: len(check[3])))
+    built = zip(checks, validations)
+    for slot in slots:
+        if isinstance(slot, str):
+            failures.append(slot)
+            continue
+        concept_slug, page_path, exists, relevant, evidence_blocks, _ = slot
+        (*_, page_text), validation = next(built)
         payload = page_text.encode("utf-8")
-        validation = validate_page(page_text, page_path, wiki, tenant, source_slug, concept_slug, presentation_block_ids, chapter_block_ids, vault_index)
         if validation["issues"]:
             failures.extend(f"{concept_slug}: {issue}" for issue in validation["issues"])
         page_rows.append({
