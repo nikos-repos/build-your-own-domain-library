@@ -48,6 +48,7 @@ OBSIDIAN_EMBED_OPEN_RE = re.compile(r"!\[\[")
 OBSIDIAN_LINK_RE = re.compile(r"!?\[\[[^\]\n]+\]\]")
 OBSIDIAN_BLOCK_ANCHOR_RE = re.compile(r"\^[a-z0-9-]+")
 _OBSIDIAN_BLOCK_DEFINITION_RE = re.compile(r"(?<!\S)\^([A-Za-z0-9-]+)[ \t]*$", re.MULTILINE)
+_FORMAT_TOKEN_RE = re.compile(r"DLOBSIDIANTOKEN\d{8}X")
 
 _FRONTMATTER_OPEN = re.compile(r"\A---[ \t]*\r?\n")
 _FRONTMATTER_CLOSE = re.compile(r"^---[ \t]*(?:\r?\n|\Z)", re.MULTILINE)
@@ -274,18 +275,18 @@ def format_page(page: str) -> str:
     import mdformat
 
     before = (len(OBSIDIAN_EMBED_OPEN_RE.findall(page)), len(OBSIDIAN_BLOCK_ANCHOR_RE.findall(page)))
-    replacements: list[tuple[str, str]] = []
+    originals: dict[str, str] = {}
 
     def protect(match: re.Match[str]) -> str:
-        token = f"DLOBSIDIANTOKEN{len(replacements):08d}X"
-        replacements.append((token, match[0]))
+        token = f"DLOBSIDIANTOKEN{len(originals):08d}X"
+        originals[token] = match[0]
         return token
 
     protected = OBSIDIAN_LINK_RE.sub(protect, page)
     protected = OBSIDIAN_BLOCK_ANCHOR_RE.sub(protect, protected)
     formatted = mdformat.text(protected, extensions={"frontmatter"})
-    for token, original in replacements:
-        formatted = formatted.replace(token, original)
+    # One pass over the page, not one full-page replace per token.
+    formatted = _FORMAT_TOKEN_RE.sub(lambda match: originals.get(match[0], match[0]), formatted)
     after = (len(OBSIDIAN_EMBED_OPEN_RE.findall(formatted)), len(OBSIDIAN_BLOCK_ANCHOR_RE.findall(formatted)))
     if after != before:
         raise RuntimeError(f"mdformat changed Obsidian constructs: embeds {before[0]}->{after[0]}, block anchors {before[1]}->{after[1]}")
