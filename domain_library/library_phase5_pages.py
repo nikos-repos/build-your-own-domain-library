@@ -502,6 +502,8 @@ def build_pages(wiki: Path, source_slug: str, force: bool, phase4_gate: dict[str
         "chapter_block_ids": chapter_block_ids,
         "vault_index": vault_index,
     }
+    if distinct:
+        wiki_integrity.preload_formatter()  # before the fork: workers inherit a loaded mdformat
     with worker_pool(len(jobs), init_page_worker, (context,)) as pool:
         formatted = dict(zip(distinct, pool_map(pool, wiki_integrity.format_piece, distinct, cost=len)))
         checks = [(*job, wiki_integrity.join_pieces([formatted[piece] for piece in page])) for job, page in zip(jobs, pieces)]

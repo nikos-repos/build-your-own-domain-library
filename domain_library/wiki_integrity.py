@@ -298,6 +298,14 @@ def page_pieces(page: str) -> list[str]:
     return ["\n".join(lines[start:end]) for start, end in zip(starts, [*starts[1:], len(lines)])]
 
 
+def preload_formatter() -> None:
+    """Import mdformat and let it build its parser and renderer caches now, so worker processes
+    forked afterwards inherit them instead of each paying ~45 ms. Output never depends on it."""
+    import mdformat
+
+    mdformat.text("---\nt: x\n---\n\n# T\n\n## S\n\n- a *b* `c` [d](e)\n\n> f\n\n1. g\n", extensions={"frontmatter"})
+
+
 def format_piece(text: str) -> str:
     """mdformat a page or page piece while preserving Obsidian syntax mdformat does not parse."""
     import mdformat
