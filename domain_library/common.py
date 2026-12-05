@@ -18,6 +18,7 @@ import re
 import tempfile
 from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime, timezone
+from functools import cache
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -86,9 +87,21 @@ def read_json(path: Path) -> dict[str, Any]:
     return data
 
 
+@cache
+def _resolved(path: Path) -> Path:
+    """Path.resolve(), once per path per process.
+
+    @cc [label:ceiling] resolve-once-per-process
+    A runner never creates or retargets a symlink and never changes directory, so a path's
+    realpath cannot change while it runs; rel() calls this for every reported path.
+    until: a runner creates symlinks or calls os.chdir
+    """
+    return path.resolve()
+
+
 def rel(path: Path, root: Path) -> str:
     try:
-        return str(path.resolve().relative_to(root.resolve()))
+        return str(_resolved(path).relative_to(_resolved(root)))
     except Exception:
         return str(path)
 

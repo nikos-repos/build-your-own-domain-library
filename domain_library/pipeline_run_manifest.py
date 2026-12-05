@@ -11,7 +11,7 @@ import argparse
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from domain_library.common import configured_lanes, load_domain_config, pipeline_parser, write_json
+from domain_library.common import configured_lanes, load_domain_config, pipeline_parser, rel, write_json
 from typing import Any
 
 from domain_library.chapter_format import block_pattern, discover_units
@@ -31,13 +31,6 @@ def load_json_maybe_embedded(path: Path | None) -> dict[str, Any]:
     if start == -1:
         return {}
     return json.loads(text[start:])
-
-
-def rel(path: Path, wiki: Path) -> str:
-    try:
-        return str(path.resolve().relative_to(wiki.resolve()))
-    except Exception:
-        return str(path)
 
 
 def file_record(path: Path, wiki: Path, slug: str) -> dict[str, Any]:
