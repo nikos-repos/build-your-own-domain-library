@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from operator import methodcaller
 
 SHINGLE_SIZE = 5
@@ -19,18 +19,21 @@ def words(text: str) -> tuple[str, ...]:
     return tuple(WORD_RE.findall(text.lower()))
 
 
-def signature(tokens: Sequence[str]) -> tuple[int, ...]:
-    """Return the 128-permutation MinHash signature for five-word shingles.
+def shingles(tokens: Sequence[str]) -> frozenset[bytes]:
+    """The distinct five-word shingles of `tokens`, UTF-8 encoded; empty below five words."""
+    return frozenset(" ".join(tokens[index:index + SHINGLE_SIZE]).encode("utf-8") for index in range(len(tokens) - SHINGLE_SIZE + 1))
+
+
+def signature(block_shingles: Collection[bytes]) -> tuple[int, ...]:
+    """Return the 128-permutation MinHash signature of distinct shingles; () when there are none.
 
     Each value is the minimum over shingles of sha1(f"{seed}:{shingle}") read as a big-endian integer.
-    Equal-length digests order as bytes exactly as those integers do, so only each minimum is converted;
-    repeated shingles cannot change a minimum, so each is hashed once.
+    Equal-length digests order as bytes exactly as those integers do, so only each minimum is converted.
     """
-    if len(tokens) < SHINGLE_SIZE:
+    if not block_shingles:
         return ()
-    shingles = {" ".join(tokens[index:index + SHINGLE_SIZE]).encode("utf-8") for index in range(len(tokens) - SHINGLE_SIZE + 1)}
     return tuple(
-        int.from_bytes(min(map(_DIGEST, map(hashlib.sha1, map(prefix.__add__, shingles)))), "big")
+        int.from_bytes(min(map(_DIGEST, map(hashlib.sha1, map(prefix.__add__, block_shingles)))), "big")
         for prefix in _SEED_PREFIXES
     )
 

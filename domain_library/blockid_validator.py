@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 from domain_library.chapter_format import block_pattern, block_text
 from domain_library.common import write_json
-from domain_library._minhash import estimated_jaccard, signature, words
+from domain_library._minhash import estimated_jaccard, shingles, signature, words
 from typing import Set, List, Dict
 
 
@@ -116,19 +116,28 @@ def collect_block_texts(chapter_paths: List[Path], slug: str) -> Dict[str, str]:
 
 
 def duplicate_suspects(chapter_paths: List[Path], slug: str, threshold: float = 0.85) -> List[dict]:
-    """Find same-slug near-duplicate blocks without affecting validity."""
-    signatures = [
-        (block_id, signature(tokens))
+    """Find same-slug near-duplicate blocks without affecting validity.
+
+    Two MinHash minima are equal only when both blocks hold that shingle (short of a SHA-1 collision),
+    so a pair sharing no shingle estimates 0 and is never a suspect: only shingle-sharing pairs are
+    compared, in the all-pairs order, and only their blocks are signed.
+    """
+    blocks = [
+        (block_id, shingles(tokens))
         for block_id, text in sorted(collect_block_texts(chapter_paths, slug).items())
         if len(tokens := words(text)) >= 20
     ]
+    owners: Dict[bytes, List[int]] = {}
+    for index, (_, block_shingles) in enumerate(blocks):
+        for shingle in block_shingles:
+            owners.setdefault(shingle, []).append(index)
+    pairs = sorted({(left, right) for indexes in owners.values() for position, left in enumerate(indexes) for right in indexes[position + 1:]})
+    signatures = {index: signature(blocks[index][1]) for index in sorted({index for pair in pairs for index in pair})}
     suspects: List[dict] = []
-    # ponytail: all-pairs comparison is sufficient for a few thousand blocks; add banded LSH only when profiling proves it necessary.
-    for index, (left_id, left_signature) in enumerate(signatures):
-        for right_id, right_signature in signatures[index + 1:]:
-            similarity = estimated_jaccard(left_signature, right_signature)
-            if similarity >= threshold:
-                suspects.append({"a": left_id, "b": right_id, "similarity": round(similarity, 4)})
+    for left, right in pairs:
+        similarity = estimated_jaccard(signatures[left], signatures[right])
+        if similarity >= threshold:
+            suspects.append({"a": blocks[left][0], "b": blocks[right][0], "similarity": round(similarity, 4)})
     return suspects
 
 
