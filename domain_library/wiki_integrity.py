@@ -285,8 +285,14 @@ def format_page(page: str) -> str:
     protected = OBSIDIAN_LINK_RE.sub(protect, page)
     protected = OBSIDIAN_BLOCK_ANCHOR_RE.sub(protect, protected)
     formatted = mdformat.text(protected, extensions={"frontmatter"})
-    # One pass over the page, not one full-page replace per token.
-    formatted = _FORMAT_TOKEN_RE.sub(lambda match: originals.get(match[0], match[0]), formatted)
+    if _FORMAT_TOKEN_RE.search(page):
+        # Token-shaped text in the page itself, even inside a link, is rewritten by every later token;
+        # keep that ordered restore byte for byte.
+        for token, original in originals.items():
+            formatted = formatted.replace(token, original)
+    else:
+        # No original can hold a token, so one pass over the page restores the same bytes.
+        formatted = _FORMAT_TOKEN_RE.sub(lambda match: originals[match[0]], formatted)
     after = (len(OBSIDIAN_EMBED_OPEN_RE.findall(formatted)), len(OBSIDIAN_BLOCK_ANCHOR_RE.findall(formatted)))
     if after != before:
         raise RuntimeError(f"mdformat changed Obsidian constructs: embeds {before[0]}->{after[0]}, block anchors {before[1]}->{after[1]}")
