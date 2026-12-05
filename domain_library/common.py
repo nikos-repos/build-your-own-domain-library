@@ -40,19 +40,27 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def parallel_map(fn: Callable[[T], R], items: Sequence[T]) -> Iterator[R]:
+def parallel_map(
+    fn: Callable[[T], R],
+    items: Sequence[T],
+    initializer: Callable[..., object] | None = None,
+    initargs: tuple[Any, ...] = (),
+) -> Iterator[R]:
     """Yield fn(item) for each item, in input order, computed in worker processes.
 
+    `initializer(*initargs)` runs once per worker, to hand it shared read-only context.
+
     @cc [label:architecture] parallel-map-pure-cpu
-    Only for pure CPU-bound work: fn and the items must pickle, fn must not touch the caller's
-    state or files, and its result must depend on the item alone, so scheduling never changes an
-    output. Workers start on the first next() and stop when the iterator is exhausted or closed.
+    Only for CPU-bound work that writes nothing: fn, the items and initargs must pickle, and a
+    result may depend only on its item, the initargs and inputs that stay unchanged while the pool
+    runs, so scheduling never changes an output. Workers start on the first next() and stop when
+    the iterator is exhausted or closed.
     """
     if not items:
         return
     from concurrent.futures import ProcessPoolExecutor  # ~13 ms of imports only the callers that fan out pay
 
-    with ProcessPoolExecutor(max_workers=min(len(items), os.cpu_count() or 1)) as pool:
+    with ProcessPoolExecutor(max_workers=min(len(items), os.cpu_count() or 1), initializer=initializer, initargs=initargs) as pool:
         yield from pool.map(fn, items)
 
 

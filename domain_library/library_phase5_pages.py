@@ -411,6 +411,21 @@ def log_pages_created(wiki: Path, source_slug: str, page_paths: Collection[Path]
     append_log(wiki, "create", f"{len(page_paths)} concept page(s) for `{source_slug}`: {pages}", RUNNER)
 
 
+# Read-only validation context of a page worker, set once per worker process by init_page_worker.
+_worker_context: dict[str, Any] = {}
+
+
+def init_page_worker(context: dict[str, Any]) -> None:
+    _worker_context.update(context)
+
+
+def format_and_validate(job: tuple[str, Path, str]) -> tuple[str, dict[str, Any]]:
+    """Format one rendered page and validate the formatted text: the CPU-bound half of build_pages."""
+    concept_slug, page_path, rendered = job
+    page_text = wiki_integrity.format_page(rendered)
+    return page_text, validate_page(page_text, page_path, concept_slug=concept_slug, **_worker_context)
+
+
 def build_pages(wiki: Path, source_slug: str, force: bool, phase4_gate: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     """Validate every rendered page before publishing any of the batch.
 
@@ -424,7 +439,7 @@ def build_pages(wiki: Path, source_slug: str, force: bool, phase4_gate: dict[str
     block_map = block_to_presentations(presentations)
     presentation_block_ids = set(block_map)
     refs = chapter_ref_map(wiki, source_slug)
-    chapter_block_ids = refs.keys()
+    chapter_block_ids = set(refs)
     if not chapter_block_ids:
         raise RuntimeError("no chapter block IDs found for Phase 5 validation")
     vault_index = wiki_integrity.build_vault_index(wiki)
@@ -472,16 +487,25 @@ def build_pages(wiki: Path, source_slug: str, force: bool, phase4_gate: dict[str
             continue
         slots.append((concept_slug, page_path, exists, relevant, evidence_blocks, render_page(source_slug, tenant, concept, relevant, evidence_blocks, refs)))
 
-    # mdformat is most of this phase and pure CPU per page: format in worker processes, consume in order.
-    formatted = parallel_map(wiki_integrity.format_page, [slot[-1] for slot in slots if not isinstance(slot, str)])
+    # mdformat and page validation are most of this phase and pure CPU per page: run both in worker
+    # processes, consume in order.
+    context = {
+        "wiki": wiki,
+        "tenant": tenant,
+        "source_slug": source_slug,
+        "presentation_block_ids": presentation_block_ids,
+        "chapter_block_ids": chapter_block_ids,
+        "vault_index": vault_index,
+    }
+    jobs = [(slot[0], slot[1], slot[-1]) for slot in slots if not isinstance(slot, str)]
+    built = parallel_map(format_and_validate, jobs, init_page_worker, (context,))
     for slot in slots:
         if isinstance(slot, str):
             failures.append(slot)
             continue
         concept_slug, page_path, exists, relevant, evidence_blocks, _ = slot
-        page_text = next(formatted)
+        page_text, validation = next(built)
         payload = page_text.encode("utf-8")
-        validation = validate_page(page_text, page_path, wiki, tenant, source_slug, concept_slug, presentation_block_ids, chapter_block_ids, vault_index)
         if validation["issues"]:
             failures.extend(f"{concept_slug}: {issue}" for issue in validation["issues"])
         page_rows.append({
