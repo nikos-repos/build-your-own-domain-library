@@ -396,12 +396,16 @@ def check_text(index: VaultIndex, text: str) -> list[dict]:
     path without .md, even if a short target resolves uniquely.
     """
     findings: list[dict] = []
+    # A page repeats a few targets across hundreds of links; nothing is written while one text is checked.
+    targets: dict[str, tuple[str, Path | None]] = {}
     for link in iter_block_links(text, include_legacy=True):
         path = None
         resolved = ""
         status = link.malformation
         if not status:
-            status, path = resolve_target(index, link.target)
+            if link.target not in targets:
+                targets[link.target] = resolve_target(index, link.target)
+            status, path = targets[link.target]
             if path is not None:
                 resolved, chapter = index.link_facts(path)
                 if chapter and link.target != resolved:
