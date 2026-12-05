@@ -29,6 +29,7 @@ import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -94,6 +95,15 @@ def iter_block_links(text: str, *, include_legacy: bool = False) -> Iterator[Blo
     change the anchor. The repair path may also inspect legacy bracketed and
     anchorless forms; these are never accepted as valid evidence links.
     """
+    links = _block_links(text)
+    return iter(links) if include_legacy else (link for link in links if not link.malformation)
+
+
+# Validators and the audit re-read each page several times; links are immutable, so equal texts share one parse.
+# Sized to hold one pass of a check over a library's pages.
+@lru_cache(maxsize=1024)
+def _block_links(text: str) -> tuple[BlockLink, ...]:
+    links = []
     for match in _BLOCK_LINK_RE.finditer(text):
         malformation = ""
         target = (match["target"] or "").strip()
@@ -105,8 +115,8 @@ def iter_block_links(text: str, *, include_legacy: bool = False) -> Iterator[Blo
             malformation = "malformed_anchorless_id"
         else:
             anchor = match["anchor"]
-        if include_legacy or not malformation:
-            yield BlockLink(match[0], match.start(), match.end(), target, anchor, bool(match["embed"]), match["alias"], malformation)
+        links.append(BlockLink(match[0], match.start(), match.end(), target, anchor, bool(match["embed"]), match["alias"], malformation))
+    return tuple(links)
 
 
 def render_block_link(target: str, anchor: str, *, embed: bool = False, alias: str | None = None) -> str:
