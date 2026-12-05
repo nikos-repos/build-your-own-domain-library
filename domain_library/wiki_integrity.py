@@ -287,18 +287,25 @@ def provenance_issues(text: str) -> list[str]:
 
 
 def page_pieces(page: str) -> list[str]:
-    """The page cut before each `## ` heading that follows a blank line, or the whole page.
+    """The page cut before each `## ` heading that follows a blank line and ends no front matter,
+    or the whole page.
 
     @cc [label:product] page-pieces-format-alone
     Formatting each piece and joining them with join_pieces gives the bytes formatting the whole
     page gives: such a heading closes every open block. A page with a fence or HTML block start,
     a `]:` (link and footnote definitions bind links on the whole page) or token-shaped text stays
-    one piece.
+    one piece. Front matter (a first line of 3+ dashes) is never cut before a line of only dashes
+    at least as long, a close mdformat-frontmatter also accepts, so its block ends no later; with
+    no such line the page stays one piece.
     """
     if _CROSS_SECTION_RE.search(page) or "]:" in page or _FORMAT_TOKEN_RE.search(page):
         return [page]
     lines = page.split("\n")
-    starts = [0, *(index for index in range(1, len(lines)) if lines[index].startswith("## ") and not lines[index - 1])]
+    floor = 0
+    if page.startswith("---"):
+        opener = len(lines[0]) - len(lines[0].lstrip("-"))
+        floor = next((index for index in range(1, len(lines)) if len(lines[index]) >= opener and not lines[index].strip("-")), len(lines))
+    starts = [0, *(index for index in range(floor + 1, len(lines)) if lines[index].startswith("## ") and not lines[index - 1])]
     return ["\n".join(lines[start:end]) for start, end in zip(starts, [*starts[1:], len(lines)])]
 
 
