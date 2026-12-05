@@ -50,6 +50,8 @@ OBSIDIAN_LINK_RE = re.compile(r"!?\[\[[^\]\n]+\]\]")
 OBSIDIAN_BLOCK_ANCHOR_RE = re.compile(r"\^[a-z0-9-]+")
 _OBSIDIAN_BLOCK_DEFINITION_RE = re.compile(r"(?<!\S)\^([A-Za-z0-9-]+)[ \t]*$", re.MULTILINE)
 _FORMAT_TOKEN_RE = re.compile(r"DLOBSIDIANTOKEN\d{8}X")
+# Line starts of blocks that can run past a blank line and a heading: fenced code and HTML blocks.
+_CROSS_SECTION_RE = re.compile(r"^ {0,3}(?:```|~~~|<)", re.MULTILINE)
 
 _FRONTMATTER_OPEN = re.compile(r"\A---[ \t]*\r?\n")
 _FRONTMATTER_CLOSE = re.compile(r"^---[ \t]*(?:\r?\n|\Z)", re.MULTILINE)
@@ -280,11 +282,26 @@ def provenance_issues(text: str) -> list[str]:
     return issues
 
 
-def format_page(page: str) -> str:
-    """Format a page while preserving Obsidian syntax mdformat does not parse."""
+def page_pieces(page: str) -> list[str]:
+    """The page cut before each `## ` heading that follows a blank line, or the whole page.
+
+    @cc [label:product] page-pieces-format-alone
+    Formatting each piece and joining them with join_pieces gives the bytes formatting the whole
+    page gives: such a heading closes every open block. A page with a fence or HTML block start,
+    a `]:` (link and footnote definitions bind links on the whole page) or token-shaped text stays
+    one piece.
+    """
+    if _CROSS_SECTION_RE.search(page) or "]:" in page or _FORMAT_TOKEN_RE.search(page):
+        return [page]
+    lines = page.split("\n")
+    starts = [0, *(index for index in range(1, len(lines)) if lines[index].startswith("## ") and not lines[index - 1])]
+    return ["\n".join(lines[start:end]) for start, end in zip(starts, [*starts[1:], len(lines)])]
+
+
+def format_piece(text: str) -> str:
+    """mdformat a page or page piece while preserving Obsidian syntax mdformat does not parse."""
     import mdformat
 
-    before = (len(OBSIDIAN_EMBED_OPEN_RE.findall(page)), len(OBSIDIAN_BLOCK_ANCHOR_RE.findall(page)))
     originals: dict[str, str] = {}
 
     def protect(match: re.Match[str]) -> str:
@@ -292,20 +309,37 @@ def format_page(page: str) -> str:
         originals[token] = match[0]
         return token
 
-    protected = OBSIDIAN_LINK_RE.sub(protect, page)
+    protected = OBSIDIAN_LINK_RE.sub(protect, text)
     protected = OBSIDIAN_BLOCK_ANCHOR_RE.sub(protect, protected)
     formatted = mdformat.text(protected, extensions={"frontmatter"})
-    if _FORMAT_TOKEN_RE.search(page):
+    if _FORMAT_TOKEN_RE.search(text):
         # Token-shaped text in the page itself, even inside a link, is rewritten by every later token;
         # keep that ordered restore byte for byte.
         for token, original in originals.items():
             formatted = formatted.replace(token, original)
-    else:
-        # No original can hold a token, so one pass over the page restores the same bytes.
-        formatted = _FORMAT_TOKEN_RE.sub(lambda match: originals[match[0]], formatted)
+        return formatted
+    # No original can hold a token, so one pass over the text restores the same bytes.
+    return _FORMAT_TOKEN_RE.sub(lambda match: originals[match[0]], formatted)
+
+
+def join_pieces(formatted: list[str]) -> str:
+    """A page from its formatted pieces, separated as mdformat separates top-level blocks."""
+    body = "\n\n".join(piece.removesuffix("\n") for piece in formatted if piece)
+    return f"{body}\n" if body else ""
+
+
+def check_formatted(page: str, formatted: str) -> None:
+    """Refuse a formatted page whose Obsidian embeds or block anchors changed in number."""
+    before = (len(OBSIDIAN_EMBED_OPEN_RE.findall(page)), len(OBSIDIAN_BLOCK_ANCHOR_RE.findall(page)))
     after = (len(OBSIDIAN_EMBED_OPEN_RE.findall(formatted)), len(OBSIDIAN_BLOCK_ANCHOR_RE.findall(formatted)))
     if after != before:
         raise RuntimeError(f"mdformat changed Obsidian constructs: embeds {before[0]}->{after[0]}, block anchors {before[1]}->{after[1]}")
+
+
+def format_page(page: str) -> str:
+    """Format a page while preserving Obsidian syntax mdformat does not parse."""
+    formatted = join_pieces([format_piece(piece) for piece in page_pieces(page)])
+    check_formatted(page, formatted)
     return formatted
 
 

@@ -22,13 +22,14 @@ from domain_library.common import (
     extraction_root,
     gate_path,
     load_domain_config,
-    parallel_map,
     pipeline_parser,
+    pool_map,
     read_json,
     rel,
     resolve_path,
     utc_now,
     validate_slug,
+    worker_pool,
     write_json,
 )
 from typing import Any
@@ -419,11 +420,11 @@ def init_page_worker(context: dict[str, Any]) -> None:
     _worker_context.update(context)
 
 
-def format_and_validate(job: tuple[str, Path, str]) -> tuple[str, dict[str, Any]]:
-    """Format one rendered page and validate the formatted text: the CPU-bound half of build_pages."""
-    concept_slug, page_path, rendered = job
-    page_text = wiki_integrity.format_page(rendered)
-    return page_text, validate_page(page_text, page_path, concept_slug=concept_slug, **_worker_context)
+def check_and_validate(job: tuple[str, Path, str, str]) -> dict[str, Any]:
+    """Check a formatted page kept its Obsidian constructs, then validate it."""
+    concept_slug, page_path, rendered, page_text = job
+    wiki_integrity.check_formatted(rendered, page_text)
+    return validate_page(page_text, page_path, concept_slug=concept_slug, **_worker_context)
 
 
 def build_pages(wiki: Path, source_slug: str, force: bool, phase4_gate: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
@@ -487,8 +488,12 @@ def build_pages(wiki: Path, source_slug: str, force: bool, phase4_gate: dict[str
             continue
         slots.append((concept_slug, page_path, exists, relevant, evidence_blocks, render_page(source_slug, tenant, concept, relevant, evidence_blocks, refs)))
 
-    # mdformat and page validation are most of this phase and pure CPU per page: run both in worker
-    # processes, consume in order.
+    # mdformat is most of this phase, and pages repeat their presentations' sections: format each
+    # distinct page piece once (largest first), then check and validate whole pages, both stages on
+    # one set of workers.
+    jobs = [(slot[0], slot[1], slot[-1]) for slot in slots if not isinstance(slot, str)]
+    pieces = [wiki_integrity.page_pieces(rendered) for _, _, rendered in jobs]
+    distinct = list(dict.fromkeys(piece for page in pieces for piece in page))
     context = {
         "wiki": wiki,
         "tenant": tenant,
@@ -497,14 +502,17 @@ def build_pages(wiki: Path, source_slug: str, force: bool, phase4_gate: dict[str
         "chapter_block_ids": chapter_block_ids,
         "vault_index": vault_index,
     }
-    jobs = [(slot[0], slot[1], slot[-1]) for slot in slots if not isinstance(slot, str)]
-    built = parallel_map(format_and_validate, jobs, init_page_worker, (context,), cost=lambda job: len(job[2]))
+    with worker_pool(len(jobs), init_page_worker, (context,)) as pool:
+        formatted = dict(zip(distinct, pool_map(pool, wiki_integrity.format_piece, distinct, cost=len)))
+        checks = [(*job, wiki_integrity.join_pieces([formatted[piece] for piece in page])) for job, page in zip(jobs, pieces)]
+        validations = list(pool_map(pool, check_and_validate, checks, cost=lambda check: len(check[3])))
+    built = zip(checks, validations)
     for slot in slots:
         if isinstance(slot, str):
             failures.append(slot)
             continue
         concept_slug, page_path, exists, relevant, evidence_blocks, _ = slot
-        page_text, validation = next(built)
+        (*_, page_text), validation = next(built)
         payload = page_text.encode("utf-8")
         if validation["issues"]:
             failures.extend(f"{concept_slug}: {issue}" for issue in validation["issues"])

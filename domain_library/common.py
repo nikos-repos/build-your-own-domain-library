@@ -41,38 +41,44 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def parallel_map(
-    fn: Callable[[T], R],
-    items: Sequence[T],
-    initializer: Callable[..., object] | None = None,
-    initargs: tuple[Any, ...] = (),
-    cost: Callable[[T], float] | None = None,
-) -> Iterator[R]:
-    """Yield fn(item) for each item, in input order, computed in worker processes.
+def worker_pool(size: int, initializer: Callable[..., object] | None = None, initargs: tuple[Any, ...] = ()) -> Any:
+    """Up to `size` worker processes, one per CPU at most, for pool_map; use as a context manager,
+    and several maps can share it.
 
-    `initializer(*initargs)` runs once per worker, to hand it shared read-only context. With `cost`,
-    the costliest items start first so one late giant does not finish alone; results still come
-    back in input order.
-
-    @cc [label:architecture] parallel-map-pure-cpu
-    Only for CPU-bound work that writes nothing: fn, the items and initargs must pickle, and a
-    result may depend only on its item, the initargs and inputs that stay unchanged while the pool
-    runs, so scheduling never changes an output. Workers start on the first next() and stop when
-    the iterator is exhausted or closed.
+    `initializer(*initargs)` runs once per worker, to hand it shared read-only context.
     """
-    if not items:
-        return
     from concurrent.futures import ProcessPoolExecutor  # ~13 ms of imports only the callers that fan out pay
 
+    return ProcessPoolExecutor(max_workers=max(1, min(size, os.cpu_count() or 1)), initializer=initializer, initargs=initargs)
+
+
+def pool_map(pool: Any, fn: Callable[[T], R], items: Sequence[T], cost: Callable[[T], float] | None = None) -> Iterator[R]:
+    """Yield fn(item) for each item, in input order, computed in the pool's workers.
+
+    With `cost`, the costliest items start first so one late giant does not finish alone.
+
+    @cc [label:architecture] parallel-map-pure-cpu
+    Only for CPU-bound work that writes nothing: fn, the items and the pool's initargs must pickle,
+    and a result may depend only on its item, the initargs and inputs that stay unchanged while the
+    pool runs, so scheduling never changes an output. Work still pending when the iterator is
+    closed is cancelled.
+    """
     start_order = sorted(range(len(items)), key=lambda index: -cost(items[index])) if cost else range(len(items))
-    with ProcessPoolExecutor(max_workers=min(len(items), os.cpu_count() or 1), initializer=initializer, initargs=initargs) as pool:
-        futures = {index: pool.submit(fn, items[index]) for index in start_order}
-        try:
-            for index in range(len(items)):
-                yield futures[index].result()
-        finally:
-            for future in futures.values():
-                future.cancel()
+    futures = {index: pool.submit(fn, items[index]) for index in start_order}
+    try:
+        for index in range(len(items)):
+            yield futures[index].result()
+    finally:
+        for future in futures.values():
+            future.cancel()
+
+
+def parallel_map(fn: Callable[[T], R], items: Sequence[T], cost: Callable[[T], float] | None = None) -> Iterator[R]:
+    """pool_map over a worker pool of its own, started on the first next() and only when there are items."""
+    if not items:
+        return
+    with worker_pool(len(items)) as pool:
+        yield from pool_map(pool, fn, items, cost)
 
 
 def write_json(path: Path, data: dict[str, Any]) -> None:
