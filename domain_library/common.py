@@ -46,10 +46,13 @@ def parallel_map(
     items: Sequence[T],
     initializer: Callable[..., object] | None = None,
     initargs: tuple[Any, ...] = (),
+    cost: Callable[[T], float] | None = None,
 ) -> Iterator[R]:
     """Yield fn(item) for each item, in input order, computed in worker processes.
 
-    `initializer(*initargs)` runs once per worker, to hand it shared read-only context.
+    `initializer(*initargs)` runs once per worker, to hand it shared read-only context. With `cost`,
+    the costliest items start first so one late giant does not finish alone; results still come
+    back in input order.
 
     @cc [label:architecture] parallel-map-pure-cpu
     Only for CPU-bound work that writes nothing: fn, the items and initargs must pickle, and a
@@ -61,8 +64,15 @@ def parallel_map(
         return
     from concurrent.futures import ProcessPoolExecutor  # ~13 ms of imports only the callers that fan out pay
 
+    start_order = sorted(range(len(items)), key=lambda index: -cost(items[index])) if cost else range(len(items))
     with ProcessPoolExecutor(max_workers=min(len(items), os.cpu_count() or 1), initializer=initializer, initargs=initargs) as pool:
-        yield from pool.map(fn, items)
+        futures = {index: pool.submit(fn, items[index]) for index in start_order}
+        try:
+            for index in range(len(items)):
+                yield futures[index].result()
+        finally:
+            for future in futures.values():
+                future.cancel()
 
 
 def write_json(path: Path, data: dict[str, Any]) -> None:

@@ -133,7 +133,7 @@ def duplicate_suspects(chapter_paths: List[Path], slug: str, threshold: float = 
             owners.setdefault(shingle, []).append(index)
     pairs = sorted({(left, right) for indexes in owners.values() for position, left in enumerate(indexes) for right in indexes[position + 1:]})
     signed = sorted({index for pair in pairs for index in pair})
-    signatures = dict(zip(signed, parallel_map(signature, [blocks[index][1] for index in signed])))
+    signatures = dict(zip(signed, parallel_map(signature, [blocks[index][1] for index in signed], cost=len)))
     suspects: List[dict] = []
     for left, right in pairs:
         similarity = estimated_jaccard(signatures[left], signatures[right])

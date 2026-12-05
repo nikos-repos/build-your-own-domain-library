@@ -498,7 +498,7 @@ def build_pages(wiki: Path, source_slug: str, force: bool, phase4_gate: dict[str
         "vault_index": vault_index,
     }
     jobs = [(slot[0], slot[1], slot[-1]) for slot in slots if not isinstance(slot, str)]
-    built = parallel_map(format_and_validate, jobs, init_page_worker, (context,))
+    built = parallel_map(format_and_validate, jobs, init_page_worker, (context,), cost=lambda job: len(job[2]))
     for slot in slots:
         if isinstance(slot, str):
             failures.append(slot)
