@@ -65,15 +65,18 @@ each of the 14 steps used to start two python processes: `domain-library run` lo
 - record classes are `typing.NamedTuple`, which keeps `dataclasses` and its `inspect` import off every launch (`b758465`).
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph before["before: two python processes per step"]
+    direction LR
     a1["domain-library run X"] --> a2["python 1 loads the full cli:<br/>phase 1, pdf inspector, 3.3 dispatch"] --> a3["python 2:<br/>python -m domain_library.X"]
   end
   subgraph after["after: one python process"]
+    direction LR
     b1["domain-library run X"] --> b2["python 1 builds only<br/>the run parser"] --> b3{"same code python -m<br/>would load, and<br/>not phase 1?"}
     b3 -- yes --> b4["runpy runs domain_library.X<br/>as __main__"]
     b3 -- no --> b5["child process:<br/>python -m domain_library.X"]
   end
+  before ~~~ after
 ```
 
 phase 1 and its ocr client always launch as a child process, as before (`CHILD_RUNNERS` in `domain_library/cli.py`). a step that does almost nothing now costs 25–30 ms instead of 65–70 ms.
