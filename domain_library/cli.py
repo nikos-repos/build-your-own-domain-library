@@ -6,18 +6,18 @@ import argparse
 import importlib
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
+import traceback
 from pathlib import Path
 
 from domain_library.paths import default_wiki
 from domain_library.common import configured_lanes, gate_path, load_domain_config, load_state, read_json, validate_slug, write_gate, write_state
 from domain_library.firecrawl_pdf_inspector import LOPDF_REVISION, PDF_INSPECTOR_REVISION, PDF_INSPECTOR_SCAN_STRATEGY, pdf_inspector_router_binary
 from domain_library.library_phase1_ocr import GLM_OCR_PARSER, PDF_INSPECTOR_PARSER
-from domain_library.library_phase33_dispatch import agent_profile_dir, validate_agent_profiles
 from domain_library.phases import PHASE_IDS, PHASES, previous_pass, rerun_record
-from domain_library.wiki_integrity import build_vault_index, cited_block_ids, link_targets, resolve_target, short_anchor
 
 RUNNERS = (
     "block_annotator",
@@ -135,6 +135,8 @@ def doctor(args: argparse.Namespace) -> int:
     except Exception as exc:
         checks.append(("domain configuration", False, str(exc)))
     try:
+        from domain_library.library_phase33_dispatch import agent_profile_dir, validate_agent_profiles
+
         profiles = validate_agent_profiles(configured_lanes(root), agent_profile_dir(root))
         checks.append(("agent profiles", True, f"{len(profiles)} valid"))
     except Exception as exc:
@@ -177,9 +179,28 @@ def status(args: argparse.Namespace) -> int:
 
 
 def run_runner(args: argparse.Namespace) -> int:
-    # Runs in the caller's directory: the runner resolves its own --wiki (an explicit, possibly
-    # relative path; otherwise WIKI_PATH or the enclosing library root).
-    return subprocess.run([sys.executable, "-m", f"domain_library.{args.runner}", *args.arguments]).returncode
+    """Run a packaged module exactly as `python -m domain_library.<runner>` would from the caller's directory.
+
+    @cc [label:product] run-as-python-m
+    Same argv, cwd, module search order and exit code as a `python -m` child, so the runner resolves
+    its own --wiki (an explicit, possibly relative path; otherwise WIKI_PATH or the enclosing library
+    root). It runs in this process only when that is the code a child would import: the caller's
+    directory holds no other domain_library and this CLI has not loaded the runner (Phase 1 has, so
+    it stays a child). A runner's uncaught exception prints its traceback and exits 1, as a child's.
+    """
+    module = f"domain_library.{args.runner}"
+    local = Path.cwd() / "domain_library"
+    if module in sys.modules or (local.exists() and local.resolve() != Path(__file__).resolve().parent):
+        return subprocess.run([sys.executable, "-m", module, *args.arguments]).returncode
+    sys.argv = [module, *args.arguments]
+    if not sys.flags.safe_path:  # `python -m` searches the caller's directory first unless -P/PYTHONSAFEPATH
+        sys.path[0] = os.getcwd()
+    try:
+        runpy.run_module(module, run_name="__main__", alter_sys=True)
+    except Exception:
+        traceback.print_exc()
+        return 1
+    return 0
 
 
 def pages_citing(root: Path, slug: str) -> list[Path]:
@@ -188,6 +209,8 @@ def pages_citing(root: Path, slug: str) -> list[Path]:
     if not pages:
         return []
     source_dir = (root / "raw" / "papers" / slug).resolve()
+    from domain_library.wiki_integrity import build_vault_index, cited_block_ids, link_targets, resolve_target, short_anchor
+
     index = build_vault_index(root)
 
     def cites(text: str) -> bool:
