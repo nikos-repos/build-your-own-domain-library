@@ -9,10 +9,8 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 from collections.abc import Collection
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -24,6 +22,7 @@ from domain_library.common import (
     extraction_root,
     gate_path,
     load_domain_config,
+    parallel_map,
     pipeline_parser,
     read_json,
     rel,
@@ -474,27 +473,25 @@ def build_pages(wiki: Path, source_slug: str, force: bool, phase4_gate: dict[str
         slots.append((concept_slug, page_path, exists, relevant, evidence_blocks, render_page(source_slug, tenant, concept, relevant, evidence_blocks, refs)))
 
     # mdformat is most of this phase and pure CPU per page: format in worker processes, consume in order.
-    rendered = [slot[-1] for slot in slots if not isinstance(slot, str)]
-    with ProcessPoolExecutor(max_workers=max(1, min(len(rendered), os.cpu_count() or 1))) as pool:
-        formatted = pool.map(wiki_integrity.format_page, rendered)
-        for slot in slots:
-            if isinstance(slot, str):
-                failures.append(slot)
-                continue
-            concept_slug, page_path, exists, relevant, evidence_blocks, _ = slot
-            page_text = next(formatted)
-            payload = page_text.encode("utf-8")
-            validation = validate_page(page_text, page_path, wiki, tenant, source_slug, concept_slug, presentation_block_ids, chapter_block_ids, vault_index)
-            if validation["issues"]:
-                failures.extend(f"{concept_slug}: {issue}" for issue in validation["issues"])
-            page_rows.append({
-                **validation,
-                "exists": exists,
-                "size_bytes": len(payload),
-                "source_presentations": [rel(p.path, wiki) for p in relevant],
-                "evidence_blocks": evidence_blocks,
-            })
-            pending[page_path] = payload
+    formatted = parallel_map(wiki_integrity.format_page, [slot[-1] for slot in slots if not isinstance(slot, str)])
+    for slot in slots:
+        if isinstance(slot, str):
+            failures.append(slot)
+            continue
+        concept_slug, page_path, exists, relevant, evidence_blocks, _ = slot
+        page_text = next(formatted)
+        payload = page_text.encode("utf-8")
+        validation = validate_page(page_text, page_path, wiki, tenant, source_slug, concept_slug, presentation_block_ids, chapter_block_ids, vault_index)
+        if validation["issues"]:
+            failures.extend(f"{concept_slug}: {issue}" for issue in validation["issues"])
+        page_rows.append({
+            **validation,
+            "exists": exists,
+            "size_bytes": len(payload),
+            "source_presentations": [rel(p.path, wiki) for p in relevant],
+            "evidence_blocks": evidence_blocks,
+        })
+        pending[page_path] = payload
 
     if not failures and pending:
         out_dir.mkdir(parents=True, exist_ok=True)

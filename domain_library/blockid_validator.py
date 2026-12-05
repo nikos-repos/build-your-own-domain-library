@@ -18,7 +18,7 @@ import json
 import sys
 from pathlib import Path
 from domain_library.chapter_format import block_pattern, block_text
-from domain_library.common import write_json
+from domain_library.common import parallel_map, write_json
 from domain_library._minhash import estimated_jaccard, shingles, signature, words
 from typing import Set, List, Dict
 
@@ -132,7 +132,8 @@ def duplicate_suspects(chapter_paths: List[Path], slug: str, threshold: float = 
         for shingle in block_shingles:
             owners.setdefault(shingle, []).append(index)
     pairs = sorted({(left, right) for indexes in owners.values() for position, left in enumerate(indexes) for right in indexes[position + 1:]})
-    signatures = {index: signature(blocks[index][1]) for index in sorted({index for pair in pairs for index in pair})}
+    signed = sorted({index for pair in pairs for index in pair})
+    signatures = dict(zip(signed, parallel_map(signature, [blocks[index][1] for index in signed])))
     suspects: List[dict] = []
     for left, right in pairs:
         similarity = estimated_jaccard(signatures[left], signatures[right])

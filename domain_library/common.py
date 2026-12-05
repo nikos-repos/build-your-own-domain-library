@@ -16,15 +16,18 @@ import json
 import os
 import re
 import tempfile
+from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from domain_library.paths import default_wiki
 
 # Shared slop/placeholder detector for phase 3.4/3.5/5 output validators. audit: ponytail-20260624
 SLOP_RE = re.compile(r"\b(TODO|FIXME|PLACEHOLDER|Lorem ipsum)\b|\[(?:insert|TODO|PLACEHOLDER)[^\]]*\]|as an AI language model|I cannot access", re.IGNORECASE)
 SLUG_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
+T = TypeVar("T")
+R = TypeVar("R")
 
 
 def validate_slug(slug: str) -> str:
@@ -35,6 +38,22 @@ def validate_slug(slug: str) -> str:
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def parallel_map(fn: Callable[[T], R], items: Sequence[T]) -> Iterator[R]:
+    """Yield fn(item) for each item, in input order, computed in worker processes.
+
+    @cc [label:architecture] parallel-map-pure-cpu
+    Only for pure CPU-bound work: fn and the items must pickle, fn must not touch the caller's
+    state or files, and its result must depend on the item alone, so scheduling never changes an
+    output. Workers start on the first next() and stop when the iterator is exhausted or closed.
+    """
+    if not items:
+        return
+    from concurrent.futures import ProcessPoolExecutor  # ~13 ms of imports only the callers that fan out pay
+
+    with ProcessPoolExecutor(max_workers=min(len(items), os.cpu_count() or 1)) as pool:
+        yield from pool.map(fn, items)
 
 
 def write_json(path: Path, data: dict[str, Any]) -> None:
