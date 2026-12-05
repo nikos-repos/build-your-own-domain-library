@@ -1,0 +1,157 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 550" role="img" aria-labelledby="t d">
+<title id="t">Total time for phases 2.1 to post after each commit</title>
+<desc id="d">Two line charts. Large corpus: 9.27 seconds at the baseline down to 1.36 seconds. Small corpus: 1.47 down to 0.58 seconds. Points are numbered by commit; the table in docs/performance.md lists them.</desc>
+<style>
+  .bg { fill: #ffffff; } .fg { fill: #1f2328; } .muted { fill: #59636e; } .grid { stroke: #d1d9e0; }
+  .axis { stroke: #59636e; } .large-line { stroke: #0969da; fill: none; } .large-dot { fill: #0969da; } .small-line { stroke: #bc4c00; fill: none; } .small-dot { fill: #bc4c00; }
+  .before { fill: #818b98; } .after { fill: #1a7f37; } .band { fill: #f6f8fa; }
+  @media (prefers-color-scheme: dark) {
+    .bg { fill: #0d1117; } .fg { fill: #e6edf3; } .muted { fill: #9198a1; } .grid { stroke: #30363d; }
+    .axis { stroke: #9198a1; } .large-line { stroke: #4493f8; } .large-dot { fill: #4493f8; } .small-line { stroke: #f0883e; } .small-dot { fill: #f0883e; }
+    .before { fill: #6e7681; } .after { fill: #3fb950; } .band { fill: #151b23; }
+  }
+  text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+</style>
+<rect class="bg" width="960" height="550"/>
+<text class="fg" x="70" y="32" font-size="18" font-weight="600">Phases 2.1 → post, total seconds after each commit</text>
+<text class="muted" x="70" y="52" font-size="12">median of 3 runs (5 for commits 13–15), libraries in RAM, each commit run with its own CLI; points are numbered by commit</text>
+<rect class="band" x="475.30434782608694" y="90" width="460.69565217391306" height="170"/>
+<text class="muted" x="481.3" y="104" font-size="11">round 2 →</text>
+<line class="grid" x1="70" x2="930" y1="260.0" y2="260.0" stroke-width="1"/>
+<text class="muted" x="62" y="264.0" font-size="11" text-anchor="end">0.0</text>
+<line class="grid" x1="70" x2="930" y1="217.5" y2="217.5" stroke-width="1"/>
+<text class="muted" x="62" y="221.5" font-size="11" text-anchor="end">2.5</text>
+<line class="grid" x1="70" x2="930" y1="175.0" y2="175.0" stroke-width="1"/>
+<text class="muted" x="62" y="179.0" font-size="11" text-anchor="end">5.1</text>
+<line class="grid" x1="70" x2="930" y1="132.5" y2="132.5" stroke-width="1"/>
+<text class="muted" x="62" y="136.5" font-size="11" text-anchor="end">7.6</text>
+<line class="grid" x1="70" x2="930" y1="90.0" y2="90.0" stroke-width="1"/>
+<text class="muted" x="62" y="94.0" font-size="11" text-anchor="end">10.2</text>
+<text class="fg" x="70" y="82" font-size="13" font-weight="600">large corpus (175-page book, 80 pages)</text>
+<polyline class="large-line" stroke-width="2.5" points="70.0,105.5 107.4,130.7 144.8,147.5 182.2,165.0 219.6,189.6 257.0,194.9 294.3,212.3 331.7,214.7 369.1,219.0 406.5,219.4 443.9,218.9 481.3,226.5 518.7,228.4 556.1,229.8 593.5,230.0 630.9,230.2 668.3,232.9 705.7,233.5 743.0,234.3 780.4,234.5 817.8,236.0 855.2,236.9 892.6,237.8 930.0,237.3"/>
+<circle class="large-dot" cx="70.0" cy="105.5" r="3.5"><title>0 · 91f6d4a · 9.267 s</title></circle>
+<circle class="large-dot" cx="107.4" cy="130.7" r="3.5"><title>1 · 091b82e · 7.755 s</title></circle>
+<text class="fg" x="113.4" y="121.7" font-size="11">1 MinHash hashing</text>
+<circle class="large-dot" cx="144.8" cy="147.5" r="3.5"><title>2 · c4d1c7f · 6.749 s</title></circle>
+<circle class="large-dot" cx="182.2" cy="165.0" r="3.5"><title>3 · 219cbe7 · 5.696 s</title></circle>
+<circle class="large-dot" cx="219.6" cy="189.6" r="3.5"><title>4 · 0bf9871 · 4.221 s</title></circle>
+<text class="fg" x="225.6" y="180.6" font-size="11">4 pages in a pool</text>
+<circle class="large-dot" cx="257.0" cy="194.9" r="3.5"><title>5 · 7243ccc · 3.905 s</title></circle>
+<circle class="large-dot" cx="294.3" cy="212.3" r="3.5"><title>6 · 8262d86 · 2.858 s</title></circle>
+<text class="fg" x="300.3" y="203.3" font-size="11">6 MinHash in workers</text>
+<circle class="large-dot" cx="331.7" cy="214.7" r="3.5"><title>7 · 15a30dd · 2.717 s</title></circle>
+<circle class="large-dot" cx="369.1" cy="219.0" r="3.5"><title>8 · 34c5929 · 2.459 s</title></circle>
+<circle class="large-dot" cx="406.5" cy="219.4" r="3.5"><title>9 · 54a6a10 · 2.437 s</title></circle>
+<circle class="large-dot" cx="443.9" cy="218.9" r="3.5"><title>10 · 8dc58b5 · 2.467 s</title></circle>
+<circle class="large-dot" cx="481.3" cy="226.5" r="3.5"><title>11 · 20e7163 · 2.010 s</title></circle>
+<text class="fg" x="487.3" y="217.5" font-size="11">11 runners in-process</text>
+<circle class="large-dot" cx="518.7" cy="228.4" r="3.5"><title>12 · 5617686 · 1.894 s</title></circle>
+<circle class="large-dot" cx="556.1" cy="229.8" r="3.5"><title>13 · 6415296 · 1.810 s</title></circle>
+<circle class="large-dot" cx="593.5" cy="230.0" r="3.5"><title>14 · 886da6c · 1.800 s</title></circle>
+<circle class="large-dot" cx="630.9" cy="230.2" r="3.5"><title>15 · a3989b9 · 1.787 s</title></circle>
+<circle class="large-dot" cx="668.3" cy="232.9" r="3.5"><title>16 · 4d44a3c · 1.623 s</title></circle>
+<text class="fg" x="674.3" y="223.9" font-size="11">16 distinct sections</text>
+<circle class="large-dot" cx="705.7" cy="233.5" r="3.5"><title>17 · 891ee9a · 1.591 s</title></circle>
+<circle class="large-dot" cx="743.0" cy="234.3" r="3.5"><title>18 · 5985bb4 · 1.544 s</title></circle>
+<circle class="large-dot" cx="780.4" cy="234.5" r="3.5"><title>19 · 118fad5 · 1.528 s</title></circle>
+<circle class="large-dot" cx="817.8" cy="236.0" r="3.5"><title>20 · 2ba4d66 · 1.441 s</title></circle>
+<circle class="large-dot" cx="855.2" cy="236.9" r="3.5"><title>21 · b758465 · 1.388 s</title></circle>
+<circle class="large-dot" cx="892.6" cy="237.8" r="3.5"><title>22 · 4e58edd · 1.333 s</title></circle>
+<circle class="large-dot" cx="930.0" cy="237.3" r="3.5"><title>23 · 222737d · 1.363 s</title></circle>
+<text class="fg" x="78.0" y="97.5" font-size="12" font-weight="600">9.27 s</text>
+<text class="fg" x="930.0" y="225.3" font-size="12" font-weight="600" text-anchor="end">1.36 s (6.8× faster)</text>
+<line class="axis" x1="70" x2="930" y1="260" y2="260"/>
+<text class="muted" x="70.0" y="276" font-size="10" text-anchor="middle">0</text>
+<text class="muted" x="107.4" y="276" font-size="10" text-anchor="middle">1</text>
+<text class="muted" x="144.8" y="276" font-size="10" text-anchor="middle">2</text>
+<text class="muted" x="182.2" y="276" font-size="10" text-anchor="middle">3</text>
+<text class="muted" x="219.6" y="276" font-size="10" text-anchor="middle">4</text>
+<text class="muted" x="257.0" y="276" font-size="10" text-anchor="middle">5</text>
+<text class="muted" x="294.3" y="276" font-size="10" text-anchor="middle">6</text>
+<text class="muted" x="331.7" y="276" font-size="10" text-anchor="middle">7</text>
+<text class="muted" x="369.1" y="276" font-size="10" text-anchor="middle">8</text>
+<text class="muted" x="406.5" y="276" font-size="10" text-anchor="middle">9</text>
+<text class="muted" x="443.9" y="276" font-size="10" text-anchor="middle">10</text>
+<text class="muted" x="481.3" y="276" font-size="10" text-anchor="middle">11</text>
+<text class="muted" x="518.7" y="276" font-size="10" text-anchor="middle">12</text>
+<text class="muted" x="556.1" y="276" font-size="10" text-anchor="middle">13</text>
+<text class="muted" x="593.5" y="276" font-size="10" text-anchor="middle">14</text>
+<text class="muted" x="630.9" y="276" font-size="10" text-anchor="middle">15</text>
+<text class="muted" x="668.3" y="276" font-size="10" text-anchor="middle">16</text>
+<text class="muted" x="705.7" y="276" font-size="10" text-anchor="middle">17</text>
+<text class="muted" x="743.0" y="276" font-size="10" text-anchor="middle">18</text>
+<text class="muted" x="780.4" y="276" font-size="10" text-anchor="middle">19</text>
+<text class="muted" x="817.8" y="276" font-size="10" text-anchor="middle">20</text>
+<text class="muted" x="855.2" y="276" font-size="10" text-anchor="middle">21</text>
+<text class="muted" x="892.6" y="276" font-size="10" text-anchor="middle">22</text>
+<text class="muted" x="930.0" y="276" font-size="10" text-anchor="middle">23</text>
+<rect class="band" x="475.30434782608694" y="330" width="460.69565217391306" height="170"/>
+<text class="muted" x="481.3" y="344" font-size="11">round 2 →</text>
+<line class="grid" x1="70" x2="930" y1="500.0" y2="500.0" stroke-width="1"/>
+<text class="muted" x="62" y="504.0" font-size="11" text-anchor="end">0.0</text>
+<line class="grid" x1="70" x2="930" y1="457.5" y2="457.5" stroke-width="1"/>
+<text class="muted" x="62" y="461.5" font-size="11" text-anchor="end">0.4</text>
+<line class="grid" x1="70" x2="930" y1="415.0" y2="415.0" stroke-width="1"/>
+<text class="muted" x="62" y="419.0" font-size="11" text-anchor="end">0.8</text>
+<line class="grid" x1="70" x2="930" y1="372.5" y2="372.5" stroke-width="1"/>
+<text class="muted" x="62" y="376.5" font-size="11" text-anchor="end">1.2</text>
+<line class="grid" x1="70" x2="930" y1="330.0" y2="330.0" stroke-width="1"/>
+<text class="muted" x="62" y="334.0" font-size="11" text-anchor="end">1.6</text>
+<text class="fg" x="70" y="322" font-size="13" font-weight="600">small corpus (test-fixture book, 15 pages)</text>
+<polyline class="small-line" stroke-width="2.5" points="70.0,347.0 107.4,347.4 144.8,345.5 182.2,358.6 219.6,371.3 257.0,371.1 294.3,371.3 331.7,372.1 369.1,374.6 406.5,370.6 443.9,370.3 481.3,421.2 518.7,421.6 556.1,422.8 593.5,422.6 630.9,422.3 668.3,424.0 705.7,424.5 743.0,426.0 780.4,426.5 817.8,433.5 855.2,437.0 892.6,437.8 930.0,439.6"/>
+<circle class="small-dot" cx="70.0" cy="347.0" r="3.5"><title>0 · 91f6d4a · 1.468 s</title></circle>
+<circle class="small-dot" cx="107.4" cy="347.4" r="3.5"><title>1 · 091b82e · 1.465 s</title></circle>
+<circle class="small-dot" cx="144.8" cy="345.5" r="3.5"><title>2 · c4d1c7f · 1.483 s</title></circle>
+<circle class="small-dot" cx="182.2" cy="358.6" r="3.5"><title>3 · 219cbe7 · 1.357 s</title></circle>
+<circle class="small-dot" cx="219.6" cy="371.3" r="3.5"><title>4 · 0bf9871 · 1.235 s</title></circle>
+<text class="fg" x="225.6" y="362.3" font-size="11">4 pages in a pool</text>
+<circle class="small-dot" cx="257.0" cy="371.1" r="3.5"><title>5 · 7243ccc · 1.237 s</title></circle>
+<circle class="small-dot" cx="294.3" cy="371.3" r="3.5"><title>6 · 8262d86 · 1.235 s</title></circle>
+<circle class="small-dot" cx="331.7" cy="372.1" r="3.5"><title>7 · 15a30dd · 1.228 s</title></circle>
+<circle class="small-dot" cx="369.1" cy="374.6" r="3.5"><title>8 · 34c5929 · 1.204 s</title></circle>
+<circle class="small-dot" cx="406.5" cy="370.6" r="3.5"><title>9 · 54a6a10 · 1.242 s</title></circle>
+<circle class="small-dot" cx="443.9" cy="370.3" r="3.5"><title>10 · 8dc58b5 · 1.245 s</title></circle>
+<circle class="small-dot" cx="481.3" cy="421.2" r="3.5"><title>11 · 20e7163 · 0.757 s</title></circle>
+<text class="fg" x="487.3" y="412.2" font-size="11">11 runners in-process</text>
+<circle class="small-dot" cx="518.7" cy="421.6" r="3.5"><title>12 · 5617686 · 0.753 s</title></circle>
+<circle class="small-dot" cx="556.1" cy="422.8" r="3.5"><title>13 · 6415296 · 0.741 s</title></circle>
+<circle class="small-dot" cx="593.5" cy="422.6" r="3.5"><title>14 · 886da6c · 0.743 s</title></circle>
+<circle class="small-dot" cx="630.9" cy="422.3" r="3.5"><title>15 · a3989b9 · 0.745 s</title></circle>
+<circle class="small-dot" cx="668.3" cy="424.0" r="3.5"><title>16 · 4d44a3c · 0.729 s</title></circle>
+<circle class="small-dot" cx="705.7" cy="424.5" r="3.5"><title>17 · 891ee9a · 0.724 s</title></circle>
+<circle class="small-dot" cx="743.0" cy="426.0" r="3.5"><title>18 · 5985bb4 · 0.710 s</title></circle>
+<circle class="small-dot" cx="780.4" cy="426.5" r="3.5"><title>19 · 118fad5 · 0.706 s</title></circle>
+<circle class="small-dot" cx="817.8" cy="433.5" r="3.5"><title>20 · 2ba4d66 · 0.639 s</title></circle>
+<text class="fg" x="817.8" y="455.5" font-size="11" text-anchor="middle">20–21 leaner launches</text>
+<circle class="small-dot" cx="855.2" cy="437.0" r="3.5"><title>21 · b758465 · 0.604 s</title></circle>
+<circle class="small-dot" cx="892.6" cy="437.8" r="3.5"><title>22 · 4e58edd · 0.597 s</title></circle>
+<circle class="small-dot" cx="930.0" cy="439.6" r="3.5"><title>23 · 222737d · 0.580 s</title></circle>
+<text class="fg" x="78.0" y="339.0" font-size="12" font-weight="600">1.47 s</text>
+<text class="fg" x="930.0" y="427.6" font-size="12" font-weight="600" text-anchor="end">0.58 s (2.5× faster)</text>
+<line class="axis" x1="70" x2="930" y1="500" y2="500"/>
+<text class="muted" x="70.0" y="516" font-size="10" text-anchor="middle">0</text>
+<text class="muted" x="107.4" y="516" font-size="10" text-anchor="middle">1</text>
+<text class="muted" x="144.8" y="516" font-size="10" text-anchor="middle">2</text>
+<text class="muted" x="182.2" y="516" font-size="10" text-anchor="middle">3</text>
+<text class="muted" x="219.6" y="516" font-size="10" text-anchor="middle">4</text>
+<text class="muted" x="257.0" y="516" font-size="10" text-anchor="middle">5</text>
+<text class="muted" x="294.3" y="516" font-size="10" text-anchor="middle">6</text>
+<text class="muted" x="331.7" y="516" font-size="10" text-anchor="middle">7</text>
+<text class="muted" x="369.1" y="516" font-size="10" text-anchor="middle">8</text>
+<text class="muted" x="406.5" y="516" font-size="10" text-anchor="middle">9</text>
+<text class="muted" x="443.9" y="516" font-size="10" text-anchor="middle">10</text>
+<text class="muted" x="481.3" y="516" font-size="10" text-anchor="middle">11</text>
+<text class="muted" x="518.7" y="516" font-size="10" text-anchor="middle">12</text>
+<text class="muted" x="556.1" y="516" font-size="10" text-anchor="middle">13</text>
+<text class="muted" x="593.5" y="516" font-size="10" text-anchor="middle">14</text>
+<text class="muted" x="630.9" y="516" font-size="10" text-anchor="middle">15</text>
+<text class="muted" x="668.3" y="516" font-size="10" text-anchor="middle">16</text>
+<text class="muted" x="705.7" y="516" font-size="10" text-anchor="middle">17</text>
+<text class="muted" x="743.0" y="516" font-size="10" text-anchor="middle">18</text>
+<text class="muted" x="780.4" y="516" font-size="10" text-anchor="middle">19</text>
+<text class="muted" x="817.8" y="516" font-size="10" text-anchor="middle">20</text>
+<text class="muted" x="855.2" y="516" font-size="10" text-anchor="middle">21</text>
+<text class="muted" x="892.6" y="516" font-size="10" text-anchor="middle">22</text>
+<text class="muted" x="930.0" y="516" font-size="10" text-anchor="middle">23</text>
+<text class="muted" x="930" y="542" font-size="11" text-anchor="end">commit number (0 = baseline 91f6d4a)</text>
+</svg>

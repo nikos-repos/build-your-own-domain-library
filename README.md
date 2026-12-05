@@ -94,6 +94,8 @@ domain-library next --slug "$SLUG"
 
 start with [`CONTRIBUTING.md`](CONTRIBUTING.md). keep candidate research in the maintainer backlog, not in runtime instructions or release claims.
 
+[`docs/performance.md`](docs/performance.md) charts how phases 2.1 → post went from 9.3 s to 1.4 s on a 175-page book without changing any output, and which assumptions the speedups rely on.
+
 ## planned upgrades
 
 - entity pages. the current version records entity mentions in extraction json but does not create entity pages.
