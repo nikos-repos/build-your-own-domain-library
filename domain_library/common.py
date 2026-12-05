@@ -73,14 +73,6 @@ def pool_map(pool: Any, fn: Callable[[T], R], items: Sequence[T], cost: Callable
             future.cancel()
 
 
-def parallel_map(fn: Callable[[T], R], items: Sequence[T], cost: Callable[[T], float] | None = None) -> Iterator[R]:
-    """pool_map over a worker pool of its own, started on the first next() and only when there are items."""
-    if not items:
-        return
-    with worker_pool(len(items)) as pool:
-        yield from pool_map(pool, fn, items, cost)
-
-
 def write_json(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp_path: Path | None = None
