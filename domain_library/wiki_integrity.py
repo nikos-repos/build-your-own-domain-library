@@ -27,10 +27,10 @@ import json
 import re
 import sys
 from collections.abc import Iterator
-from dataclasses import dataclass, field
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from domain_library.chapter_format import iter_block_definitions
 from domain_library.common import pipeline_parser, write_json
@@ -38,8 +38,10 @@ from domain_library.common import pipeline_parser, write_json
 _EVIDENCE_ID = r"[a-z0-9-]+-ch\d+-\d+"
 _EVIDENCE_ID_RE = re.compile(_EVIDENCE_ID)
 _CITATION_RE = re.compile(rf"\^({_EVIDENCE_ID})")
+# Starts at the literal `[[` so the regex engine can jump between candidates; _block_links takes a
+# `!` right before it as the embed marker (a link ends in `]]`, so that `!` is never inside one).
 _BLOCK_LINK_RE = re.compile(
-    rf"(?P<embed>!)?\[\[(?:(?P<target>[^\]\[#|\r\n]+)#\^"
+    rf"\[\[(?:(?P<target>[^\]\[#|\r\n]+)#\^"
     rf"(?:(?P<anchor>[A-Za-z0-9-]+)(?:\|(?P<alias>[^\]\r\n]*))?\]\]"
     rf"|\[(?P<bracket>[A-Za-z0-9-]+)\]{{2,4}})|(?P<anchorless>{_EVIDENCE_ID})\]\])"
 )
@@ -48,6 +50,9 @@ OBSIDIAN_EMBED_OPEN_RE = re.compile(r"!\[\[")
 OBSIDIAN_LINK_RE = re.compile(r"!?\[\[[^\]\n]+\]\]")
 OBSIDIAN_BLOCK_ANCHOR_RE = re.compile(r"\^[a-z0-9-]+")
 _OBSIDIAN_BLOCK_DEFINITION_RE = re.compile(r"(?<!\S)\^([A-Za-z0-9-]+)[ \t]*$", re.MULTILINE)
+_FORMAT_TOKEN_RE = re.compile(r"DLOBSIDIANTOKEN\d{8}X")
+# Line starts of blocks that can run past a blank line and a heading: fenced code and HTML blocks.
+_CROSS_SECTION_RE = re.compile(r"^ {0,3}(?:```|~~~|<)", re.MULTILINE)
 
 _FRONTMATTER_OPEN = re.compile(r"\A---[ \t]*\r?\n")
 _FRONTMATTER_CLOSE = re.compile(r"^---[ \t]*(?:\r?\n|\Z)", re.MULTILINE)
@@ -69,8 +74,7 @@ DEAD_STATUSES = {
 }
 
 
-@dataclass(frozen=True, slots=True)
-class BlockLink:
+class BlockLink(NamedTuple):
     raw: str
     start: int
     end: int
@@ -93,7 +97,20 @@ def iter_block_links(text: str, *, include_legacy: bool = False) -> Iterator[Blo
     change the anchor. The repair path may also inspect legacy bracketed and
     anchorless forms; these are never accepted as valid evidence links.
     """
+    links = _block_links(text)
+    return iter(links) if include_legacy else (link for link in links if not link.malformation)
+
+
+# Validators and the audit re-read each page several times; links are immutable, so equal texts share one parse.
+# Sized to hold one pass of a check over a library's pages.
+@lru_cache(maxsize=1024)
+def _block_links(text: str) -> tuple[BlockLink, ...]:
+    links = []
     for match in _BLOCK_LINK_RE.finditer(text):
+        start, end = match.span()
+        embed = start > 0 and text[start - 1] == "!"
+        if embed:
+            start -= 1
         malformation = ""
         target = (match["target"] or "").strip()
         if match["bracket"]:
@@ -104,8 +121,8 @@ def iter_block_links(text: str, *, include_legacy: bool = False) -> Iterator[Blo
             malformation = "malformed_anchorless_id"
         else:
             anchor = match["anchor"]
-        if include_legacy or not malformation:
-            yield BlockLink(match[0], match.start(), match.end(), target, anchor, bool(match["embed"]), match["alias"], malformation)
+        links.append(BlockLink(text[start:end], start, end, target, anchor, embed, match["alias"], malformation))
+    return tuple(links)
 
 
 def render_block_link(target: str, anchor: str, *, embed: bool = False, alias: str | None = None) -> str:
@@ -269,38 +286,99 @@ def provenance_issues(text: str) -> list[str]:
     return issues
 
 
-def format_page(page: str) -> str:
-    """Format a page while preserving Obsidian syntax mdformat does not parse."""
+def page_pieces(page: str) -> list[str]:
+    """The page cut before each `## ` heading that follows a blank line and ends no front matter,
+    or the whole page.
+
+    @cc [label:product] page-pieces-format-alone
+    Formatting each piece and joining them with join_pieces gives the bytes formatting the whole
+    page gives: such a heading closes every open block. A page with a fence or HTML block start,
+    a `]:` (link and footnote definitions bind links on the whole page) or token-shaped text stays
+    one piece. Front matter (a first line of 3+ dashes) is never cut before a line of only dashes
+    at least as long, a close mdformat-frontmatter also accepts, so its block ends no later; with
+    no such line the page stays one piece.
+    """
+    if _CROSS_SECTION_RE.search(page) or "]:" in page or _FORMAT_TOKEN_RE.search(page):
+        return [page]
+    lines = page.split("\n")
+    floor = 0
+    if page.startswith("---"):
+        opener = len(lines[0]) - len(lines[0].lstrip("-"))
+        floor = next((index for index in range(1, len(lines)) if len(lines[index]) >= opener and not lines[index].strip("-")), len(lines))
+    starts = [0, *(index for index in range(floor + 1, len(lines)) if lines[index].startswith("## ") and not lines[index - 1])]
+    return ["\n".join(lines[start:end]) for start, end in zip(starts, [*starts[1:], len(lines)])]
+
+
+def preload_formatter() -> None:
+    """Import mdformat and let it build its parser and renderer caches now, so worker processes
+    forked afterwards inherit them instead of each paying ~45 ms. Output never depends on it."""
     import mdformat
 
-    before = (len(OBSIDIAN_EMBED_OPEN_RE.findall(page)), len(OBSIDIAN_BLOCK_ANCHOR_RE.findall(page)))
-    replacements: list[tuple[str, str]] = []
+    mdformat.text("---\nt: x\n---\n\n# T\n\n## S\n\n- a *b* `c` [d](e)\n\n> f\n\n1. g\n", extensions={"frontmatter"})
+
+
+def format_piece(text: str) -> str:
+    """mdformat a page or page piece while preserving Obsidian syntax mdformat does not parse."""
+    import mdformat
+
+    originals: dict[str, str] = {}
 
     def protect(match: re.Match[str]) -> str:
-        token = f"DLOBSIDIANTOKEN{len(replacements):08d}X"
-        replacements.append((token, match[0]))
+        token = f"DLOBSIDIANTOKEN{len(originals):08d}X"
+        originals[token] = match[0]
         return token
 
-    protected = OBSIDIAN_LINK_RE.sub(protect, page)
+    protected = OBSIDIAN_LINK_RE.sub(protect, text)
     protected = OBSIDIAN_BLOCK_ANCHOR_RE.sub(protect, protected)
     formatted = mdformat.text(protected, extensions={"frontmatter"})
-    for token, original in replacements:
-        formatted = formatted.replace(token, original)
+    if _FORMAT_TOKEN_RE.search(text):
+        # Token-shaped text in the page itself, even inside a link, is rewritten by every later token;
+        # keep that ordered restore byte for byte.
+        for token, original in originals.items():
+            formatted = formatted.replace(token, original)
+        return formatted
+    # No original can hold a token, so one pass over the text restores the same bytes.
+    return _FORMAT_TOKEN_RE.sub(lambda match: originals[match[0]], formatted)
+
+
+def join_pieces(formatted: list[str]) -> str:
+    """A page from its formatted pieces, separated as mdformat separates top-level blocks."""
+    body = "\n\n".join(piece.removesuffix("\n") for piece in formatted if piece)
+    return f"{body}\n" if body else ""
+
+
+def check_formatted(page: str, formatted: str) -> None:
+    """Refuse a formatted page whose Obsidian embeds or block anchors changed in number."""
+    before = (len(OBSIDIAN_EMBED_OPEN_RE.findall(page)), len(OBSIDIAN_BLOCK_ANCHOR_RE.findall(page)))
     after = (len(OBSIDIAN_EMBED_OPEN_RE.findall(formatted)), len(OBSIDIAN_BLOCK_ANCHOR_RE.findall(formatted)))
     if after != before:
         raise RuntimeError(f"mdformat changed Obsidian constructs: embeds {before[0]}->{after[0]}, block anchors {before[1]}->{after[1]}")
+
+
+def format_page(page: str) -> str:
+    """Format a page while preserving Obsidian syntax mdformat does not parse."""
+    formatted = join_pieces([format_piece(piece) for piece in page_pieces(page)])
+    check_formatted(page, formatted)
     return formatted
 
 
-@dataclass
 class VaultIndex:
-    wiki: Path
-    by_stem: dict[str, list[Path]] = field(default_factory=dict)
-    _anchor_cache: dict[Path, set[str]] = field(default_factory=dict)
-    _anchor_owner_cache: dict[str, list[Path]] | None = None
+    def __init__(self, wiki: Path) -> None:
+        self.wiki = wiki
+        self.by_stem: dict[str, list[Path]] = {}
+        self._anchor_cache: dict[Path, set[str]] = {}
+        self._anchor_owner_cache: dict[str, list[Path]] | None = None
+        self._link_facts_cache: dict[Path, tuple[str, bool]] = {}
 
     def is_chapter(self, path: Path) -> bool:
         return path.parent.name == "chapters" and path.parent.parent.parent == self.wiki / "raw" / "papers"
+
+    def link_facts(self, path: Path) -> tuple[str, bool]:
+        """(vault_ref, is_chapter) of a resolved link target, memoized: a page's links land on a few chapter files."""
+        facts = self._link_facts_cache.get(path)
+        if facts is None:
+            facts = self._link_facts_cache[path] = (vault_ref(path, self.wiki), self.is_chapter(path))
+        return facts
 
     def anchors(self, path: Path) -> set[str]:
         if path not in self._anchor_cache:
@@ -387,15 +465,19 @@ def check_text(index: VaultIndex, text: str) -> list[dict]:
     path without .md, even if a short target resolves uniquely.
     """
     findings: list[dict] = []
+    # A page repeats a few targets across hundreds of links; nothing is written while one text is checked.
+    targets: dict[str, tuple[str, Path | None]] = {}
     for link in iter_block_links(text, include_legacy=True):
         path = None
         resolved = ""
         status = link.malformation
         if not status:
-            status, path = resolve_target(index, link.target)
+            if link.target not in targets:
+                targets[link.target] = resolve_target(index, link.target)
+            status, path = targets[link.target]
             if path is not None:
-                resolved = vault_ref(path, index.wiki)
-                if index.is_chapter(path) and link.target != resolved:
+                resolved, chapter = index.link_facts(path)
+                if chapter and link.target != resolved:
                     status = "noncanonical_target"
                 elif link.anchor not in index.anchors(path):
                     status = "anchor_missing"

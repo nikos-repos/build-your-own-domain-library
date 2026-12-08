@@ -27,10 +27,12 @@ STOP = {
     "chapter", "evidence", "source", "block",
 }
 IMAGE_RE = re.compile(r"!\[[^\]]*\]\((?P<path>[^)]+)\)")
+WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{2,}")
 
 
 def words(text: str, extra_stop: frozenset = frozenset()) -> set[str]:
-    return {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9_-]{2,}", text) if w.lower() not in STOP and w.lower() not in extra_stop and len(w) > 3}
+    # The word pattern is ASCII-only, so lowering keeps each length and the stopword lookups exact.
+    return {w.lower() for w in WORD_RE.findall(text) if len(w) > 3} - STOP - extra_stop
 
 
 def nonquoted_synthesis(text: str) -> str:
@@ -99,8 +101,9 @@ def lexical_report(wiki: Path, slug: str, chapters_dir: Path, threshold: float, 
         cids = cited_blocks(text)
         source_text = "\n".join(block_map.get(bid, {}).get("text", "") for bid in cids)
         synth_text = nonquoted_synthesis(text)
-        full_overlap = jaccard(words(text, extra_stop), words(source_text, extra_stop))
-        synthesis_overlap = jaccard(words(synth_text, extra_stop), words(source_text, extra_stop))
+        source_words = words(source_text, extra_stop)
+        full_overlap = jaccard(words(text, extra_stop), source_words)
+        synthesis_overlap = jaccard(words(synth_text, extra_stop), source_words)
         missing = [bid for bid in cids if bid not in block_map]
         rows.append({
             "page": str(page.relative_to(wiki)),

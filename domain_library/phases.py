@@ -13,9 +13,8 @@ deletes: cli.PHASE_ORDER, next.NEXT, the runners' write_state wrappers, prefligh
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, NoReturn, TypeVar
+from typing import Any, Callable, NamedTuple, NoReturn, TypeVar
 
 from domain_library.common import gate_path, load_state, read_json, rel, state_path, write_gate, write_json, write_state
 
@@ -23,8 +22,7 @@ from domain_library.common import gate_path, load_state, read_json, rel, state_p
 PAUSED_STATUSES = ("IN_PROGRESS", "FAILED", "AWAITING_USER_CONFIRMATION")
 
 
-@dataclass(frozen=True)
-class Phase:
+class Phase(NamedTuple):
     id: str
     runner: str  # module under domain_library that runs the phase
     ready: str  # pipeline-state status that admits the phase

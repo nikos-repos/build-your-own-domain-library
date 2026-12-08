@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 958" role="img" aria-labelledby="t d">
+<title id="t">Seconds per phase before and after, both corpora</title>
+<desc id="d">Paired horizontal bars per pipeline step: grey is baseline 91f6d4a, green is 222737d. Large corpus total 9.27 to 1.36 seconds; small corpus total 1.47 to 0.58 seconds.</desc>
+<style>
+  .bg { fill: #ffffff; } .fg { fill: #1f2328; } .muted { fill: #59636e; } .grid { stroke: #d1d9e0; }
+  .axis { stroke: #59636e; } .large-line { stroke: #0969da; fill: none; } .large-dot { fill: #0969da; } .small-line { stroke: #bc4c00; fill: none; } .small-dot { fill: #bc4c00; }
+  .before { fill: #818b98; } .after { fill: #1a7f37; } .band { fill: #f6f8fa; }
+  @media (prefers-color-scheme: dark) {
+    .bg { fill: #0d1117; } .fg { fill: #e6edf3; } .muted { fill: #9198a1; } .grid { stroke: #30363d; }
+    .axis { stroke: #9198a1; } .large-line { stroke: #4493f8; } .large-dot { fill: #4493f8; } .small-line { stroke: #f0883e; } .small-dot { fill: #f0883e; }
+    .before { fill: #6e7681; } .after { fill: #3fb950; } .band { fill: #151b23; }
+  }
+  text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+</style>
+<rect class="bg" width="960" height="958"/>
+<text class="fg" x="20" y="32" font-size="18" font-weight="600">Seconds per phase: baseline 91f6d4a vs 222737d</text>
+<rect class="before" x="20" y="46" width="14" height="10"/><text class="muted" x="40" y="55" font-size="12">before</text>
+<rect class="after" x="100" y="46" width="14" height="10"/><text class="muted" x="120" y="55" font-size="12">after (bar length is per panel; labels give seconds)</text>
+<text class="fg" x="20" y="90" font-size="14" font-weight="600">large corpus: 9.27 s → 1.36 s total</text>
+<text class="fg" x="100" y="119" font-size="12" text-anchor="end">2.1–2.2</text>
+<rect class="before" x="110" y="107" width="12.9" height="9"><title>2.1-2.2 before: 0.069 s</title></rect>
+<rect class="after" x="110" y="117" width="5.3" height="9"><title>2.1-2.2 after: 0.029 s</title></rect>
+<text class="muted" x="130.9" y="121" font-size="11">0.069 → 0.029 s</text>
+<text class="fg" x="100" y="145" font-size="12" text-anchor="end">2.3</text>
+<rect class="before" x="110" y="133" width="287.6" height="9"><title>2.3 before: 1.553 s</title></rect>
+<rect class="after" x="110" y="143" width="22.3" height="9"><title>2.3 after: 0.120 s</title></rect>
+<text class="muted" x="405.6" y="147" font-size="11">1.553 → 0.120 s</text>
+<text class="fg" x="100" y="171" font-size="12" text-anchor="end">2.4</text>
+<rect class="before" x="110" y="159" width="15.8" height="9"><title>2.4 before: 0.085 s</title></rect>
+<rect class="after" x="110" y="169" width="8.2" height="9"><title>2.4 after: 0.044 s</title></rect>
+<text class="muted" x="133.8" y="173" font-size="11">0.085 → 0.044 s</text>
+<text class="fg" x="100" y="197" font-size="12" text-anchor="end">3.0</text>
+<rect class="before" x="110" y="185" width="13.5" height="9"><title>3.0 before: 0.073 s</title></rect>
+<rect class="after" x="110" y="195" width="6.0" height="9"><title>3.0 after: 0.033 s</title></rect>
+<text class="muted" x="131.5" y="199" font-size="11">0.073 → 0.033 s</text>
+<text class="fg" x="100" y="223" font-size="12" text-anchor="end">3.1</text>
+<rect class="before" x="110" y="211" width="54.6" height="9"><title>3.1 before: 0.295 s</title></rect>
+<rect class="after" x="110" y="221" width="11.7" height="9"><title>3.1 after: 0.063 s</title></rect>
+<text class="muted" x="172.6" y="225" font-size="11">0.295 → 0.063 s</text>
+<text class="fg" x="100" y="249" font-size="12" text-anchor="end">3.2</text>
+<rect class="before" x="110" y="237" width="12.9" height="9"><title>3.2 before: 0.069 s</title></rect>
+<rect class="after" x="110" y="247" width="5.6" height="9"><title>3.2 after: 0.030 s</title></rect>
+<text class="muted" x="130.9" y="251" font-size="11">0.069 → 0.030 s</text>
+<text class="fg" x="100" y="275" font-size="12" text-anchor="end">3.3 prepare</text>
+<rect class="before" x="110" y="263" width="25.1" height="9"><title>3.3-prepare before: 0.135 s</title></rect>
+<rect class="after" x="110" y="273" width="11.1" height="9"><title>3.3-prepare after: 0.060 s</title></rect>
+<text class="muted" x="143.1" y="277" font-size="11">0.135 → 0.060 s</text>
+<text class="fg" x="100" y="301" font-size="12" text-anchor="end">3.3 record</text>
+<rect class="before" x="110" y="289" width="12.8" height="9"><title>3.3-record before: 0.069 s</title></rect>
+<rect class="after" x="110" y="299" width="5.6" height="9"><title>3.3-record after: 0.030 s</title></rect>
+<text class="muted" x="130.8" y="303" font-size="11">0.069 → 0.030 s</text>
+<text class="fg" x="100" y="327" font-size="12" text-anchor="end">3.4</text>
+<rect class="before" x="110" y="315" width="47.1" height="9"><title>3.4 before: 0.254 s</title></rect>
+<rect class="after" x="110" y="325" width="26.3" height="9"><title>3.4 after: 0.142 s</title></rect>
+<text class="muted" x="165.1" y="329" font-size="11">0.254 → 0.142 s</text>
+<text class="fg" x="100" y="353" font-size="12" text-anchor="end">3.5</text>
+<rect class="before" x="110" y="341" width="40.3" height="9"><title>3.5 before: 0.218 s</title></rect>
+<rect class="after" x="110" y="351" width="14.6" height="9"><title>3.5 after: 0.079 s</title></rect>
+<text class="muted" x="158.3" y="355" font-size="11">0.218 → 0.079 s</text>
+<text class="fg" x="100" y="379" font-size="12" text-anchor="end">4 prepare</text>
+<rect class="before" x="110" y="367" width="291.4" height="9"><title>4-prepare before: 1.574 s</title></rect>
+<rect class="after" x="110" y="377" width="28.1" height="9"><title>4-prepare after: 0.152 s</title></rect>
+<text class="muted" x="409.4" y="381" font-size="11">1.574 → 0.152 s</text>
+<text class="fg" x="100" y="405" font-size="12" text-anchor="end">4 confirm</text>
+<rect class="before" x="110" y="393" width="13.6" height="9"><title>4-confirm before: 0.073 s</title></rect>
+<rect class="after" x="110" y="403" width="6.0" height="9"><title>4-confirm after: 0.032 s</title></rect>
+<text class="muted" x="131.6" y="407" font-size="11">0.073 → 0.032 s</text>
+<text class="fg" x="100" y="431" font-size="12" text-anchor="end">5</text>
+<rect class="before" x="110" y="419" width="700.0" height="9"><title>5 before: 3.779 s</title></rect>
+<rect class="after" x="110" y="429" width="53.6" height="9"><title>5 after: 0.289 s</title></rect>
+<text class="muted" x="818.0" y="433" font-size="11">3.779 → 0.289 s</text>
+<text class="fg" x="100" y="457" font-size="12" text-anchor="end">post</text>
+<rect class="before" x="110" y="445" width="187.0" height="9"><title>post before: 1.010 s</title></rect>
+<rect class="after" x="110" y="455" width="46.6" height="9"><title>post after: 0.252 s</title></rect>
+<text class="muted" x="305.0" y="459" font-size="11">1.010 → 0.252 s</text>
+<text class="fg" x="20" y="514" font-size="14" font-weight="600">small corpus: 1.47 s → 0.58 s total</text>
+<text class="fg" x="100" y="543" font-size="12" text-anchor="end">2.1–2.2</text>
+<rect class="before" x="110" y="531" width="110.8" height="9"><title>2.1-2.2 before: 0.067 s</title></rect>
+<rect class="after" x="110" y="541" width="43.5" height="9"><title>2.1-2.2 after: 0.026 s</title></rect>
+<text class="muted" x="228.8" y="545" font-size="11">0.067 → 0.026 s</text>
+<text class="fg" x="100" y="569" font-size="12" text-anchor="end">2.3</text>
+<rect class="before" x="110" y="557" width="106.7" height="9"><title>2.3 before: 0.064 s</title></rect>
+<rect class="after" x="110" y="567" width="41.3" height="9"><title>2.3 after: 0.025 s</title></rect>
+<text class="muted" x="224.7" y="571" font-size="11">0.064 → 0.025 s</text>
+<text class="fg" x="100" y="595" font-size="12" text-anchor="end">2.4</text>
+<rect class="before" x="110" y="583" width="108.3" height="9"><title>2.4 before: 0.065 s</title></rect>
+<rect class="after" x="110" y="593" width="41.4" height="9"><title>2.4 after: 0.025 s</title></rect>
+<text class="muted" x="226.3" y="597" font-size="11">0.065 → 0.025 s</text>
+<text class="fg" x="100" y="621" font-size="12" text-anchor="end">3.0</text>
+<rect class="before" x="110" y="609" width="107.5" height="9"><title>3.0 before: 0.065 s</title></rect>
+<rect class="after" x="110" y="619" width="40.7" height="9"><title>3.0 after: 0.025 s</title></rect>
+<text class="muted" x="225.5" y="623" font-size="11">0.065 → 0.025 s</text>
+<text class="fg" x="100" y="647" font-size="12" text-anchor="end">3.1</text>
+<rect class="before" x="110" y="635" width="113.9" height="9"><title>3.1 before: 0.069 s</title></rect>
+<rect class="after" x="110" y="645" width="47.0" height="9"><title>3.1 after: 0.028 s</title></rect>
+<text class="muted" x="231.9" y="649" font-size="11">0.069 → 0.028 s</text>
+<text class="fg" x="100" y="673" font-size="12" text-anchor="end">3.2</text>
+<rect class="before" x="110" y="661" width="106.7" height="9"><title>3.2 before: 0.064 s</title></rect>
+<rect class="after" x="110" y="671" width="44.2" height="9"><title>3.2 after: 0.027 s</title></rect>
+<text class="muted" x="224.7" y="675" font-size="11">0.064 → 0.027 s</text>
+<text class="fg" x="100" y="699" font-size="12" text-anchor="end">3.3 prepare</text>
+<rect class="before" x="110" y="687" width="120.8" height="9"><title>3.3-prepare before: 0.073 s</title></rect>
+<rect class="after" x="110" y="697" width="52.9" height="9"><title>3.3-prepare after: 0.032 s</title></rect>
+<text class="muted" x="238.8" y="701" font-size="11">0.073 → 0.032 s</text>
+<text class="fg" x="100" y="725" font-size="12" text-anchor="end">3.3 record</text>
+<rect class="before" x="110" y="713" width="107.6" height="9"><title>3.3-record before: 0.065 s</title></rect>
+<rect class="after" x="110" y="723" width="45.3" height="9"><title>3.3-record after: 0.027 s</title></rect>
+<text class="muted" x="225.6" y="727" font-size="11">0.065 → 0.027 s</text>
+<text class="fg" x="100" y="751" font-size="12" text-anchor="end">3.4</text>
+<rect class="before" x="110" y="739" width="221.0" height="9"><title>3.4 before: 0.133 s</title></rect>
+<rect class="after" x="110" y="749" width="149.5" height="9"><title>3.4 after: 0.090 s</title></rect>
+<text class="muted" x="339.0" y="753" font-size="11">0.133 → 0.090 s</text>
+<text class="fg" x="100" y="777" font-size="12" text-anchor="end">3.5</text>
+<rect class="before" x="110" y="765" width="133.9" height="9"><title>3.5 before: 0.081 s</title></rect>
+<rect class="after" x="110" y="775" width="53.7" height="9"><title>3.5 after: 0.032 s</title></rect>
+<text class="muted" x="251.9" y="779" font-size="11">0.081 → 0.032 s</text>
+<text class="fg" x="100" y="803" font-size="12" text-anchor="end">4 prepare</text>
+<rect class="before" x="110" y="791" width="117.4" height="9"><title>4-prepare before: 0.071 s</title></rect>
+<rect class="after" x="110" y="801" width="51.5" height="9"><title>4-prepare after: 0.031 s</title></rect>
+<text class="muted" x="235.4" y="805" font-size="11">0.071 → 0.031 s</text>
+<text class="fg" x="100" y="829" font-size="12" text-anchor="end">4 confirm</text>
+<rect class="before" x="110" y="817" width="111.5" height="9"><title>4-confirm before: 0.067 s</title></rect>
+<rect class="after" x="110" y="827" width="46.6" height="9"><title>4-confirm after: 0.028 s</title></rect>
+<text class="muted" x="229.5" y="831" font-size="11">0.067 → 0.028 s</text>
+<text class="fg" x="100" y="855" font-size="12" text-anchor="end">5</text>
+<rect class="before" x="110" y="843" width="700.0" height="9"><title>5 before: 0.422 s</title></rect>
+<rect class="after" x="110" y="853" width="219.4" height="9"><title>5 after: 0.132 s</title></rect>
+<text class="muted" x="818.0" y="857" font-size="11">0.422 → 0.132 s</text>
+<text class="fg" x="100" y="881" font-size="12" text-anchor="end">post</text>
+<rect class="before" x="110" y="869" width="275.0" height="9"><title>post before: 0.166 s</title></rect>
+<rect class="after" x="110" y="879" width="93.8" height="9"><title>post after: 0.057 s</title></rect>
+<text class="muted" x="393.0" y="883" font-size="11">0.166 → 0.057 s</text>
+</svg>
